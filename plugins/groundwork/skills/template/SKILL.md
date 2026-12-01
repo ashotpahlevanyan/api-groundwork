@@ -67,7 +67,7 @@ Order: scope → audit → **template**.
    - Start with fresh git history.
    - Run `gitleaks git --redact .` and a PII scan. Any hit blocks the extraction.
 2. **Make it a Copier template** (Copier can update projects later).
-   - Prompts: project name; tenancy (single or multi; multi enables RLS and tenant-matrix tests); auth style (cookie session or JWT); adapters; monthly CI minute budget.
+   - Prompts: project name; tenancy (single or multi; multi enables RLS and tenant-matrix tests); auth style (cookie session or JWT, plus optional OAuth/OIDC sign-in); adapters; monthly CI minute budget.
    - Each answer toggles code **and** the matching `groundwork init --contexts` tags, so non-applicable controls start as NA.
 3. **Prove it.** The template's CI generates a fresh project and runs install, lint, typecheck, tests, `groundwork check`, the scans, the image build and a smoke test of the example module.
    - Template PRs test one prompt combination.

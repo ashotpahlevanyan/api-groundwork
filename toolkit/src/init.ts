@@ -15,6 +15,7 @@ export const KNOWN_CONTEXTS = [
   "cookies",
   "jwt",
   "api-keys",
+  "oauth",
   "container",
   "decisions",
 ] as const;

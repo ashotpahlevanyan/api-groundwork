@@ -7,6 +7,7 @@ All notable changes are documented here. This project follows [Semantic Versioni
 ### Added
 
 - `DB-TYPE-01` (High): money is never stored or computed as a float, and timestamps are `timestamptz` serialized as RFC 3339.
+- `AUTHN-10` (High, `oauth` context): OAuth/OIDC sign-in uses code flow with PKCE, single-use session-bound state, a checked nonce, and links accounts by issuer and subject, never by an unverified email.
 
 ## [0.1.0] - 2026-11-30
 
