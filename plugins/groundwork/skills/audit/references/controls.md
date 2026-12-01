@@ -4,7 +4,7 @@
 
 Every control is a MUST. Severity comes from this catalog, not from judgement. A control is PASS only when its verification exists and ran green, or carries dated evidence. `applies` names the project context that makes a control relevant (`always` means every project).
 
-77 controls: 16 Critical, 50 High, 11 Medium, 0 Low.
+78 controls: 16 Critical, 51 High, 11 Medium, 0 Low.
 
 ## inventory
 
@@ -405,6 +405,12 @@ Every control is a MUST. Severity comes from this catalog, not from judgement. A
 **Requirement:** Race-prone invariants are database constraints: case-insensitive unique email, idempotency keys, one active subscription, stock never below zero. Read-modify-write uses FOR UPDATE, SERIALIZABLE with retry, or a version column.
 
 **Verification:** A concurrency test per invariant (N parallel requests; the invariant holds).
+
+### DB-TYPE-01 [High] (applies: always, verify: test)
+
+**Requirement:** Money is stored as integer minor units or fixed-precision numeric with its currency, never float, real or double, and arithmetic never passes through JavaScript floats. Timestamps are timestamptz (UTC) and serialized as RFC 3339 with an offset.
+
+**Verification:** A schema test queries information_schema and fails on any float, real or double precision column and any timestamp without time zone column, plus a test that rounds a known split (for example 10.00 / 3) to the documented rule.
 
 ### DB-MIG-01 [High] (applies: always, verify: scan)
 

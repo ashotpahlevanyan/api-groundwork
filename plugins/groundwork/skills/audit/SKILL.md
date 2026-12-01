@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Groundwork step 2. Audit and harden an API and its database against the 77-control Groundwork baseline (security, database, reliability, CI cost), fix findings test-first, consolidate the test suite into fewer stronger tests, and wire budget-capped CI gates. Use when asked to audit, harden, secure, review test quality, reduce test count or speed up CI for an API.
+description: Groundwork step 2. Audit and harden an API and its database against the 78-control Groundwork baseline (security, database, reliability, CI cost), fix findings test-first, consolidate the test suite into fewer stronger tests, and wire budget-capped CI gates. Use when asked to audit, harden, secure, review test quality, reduce test count or speed up CI for an API.
 ---
 
 # Groundwork: audit and harden (step 2 of 3)
