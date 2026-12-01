@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { hasBlockingFindings, runCheck } from "../src/check.ts";
 import { ConfigError } from "../src/load.ts";
@@ -23,7 +25,7 @@ describe("check: baseline structure", () => {
   it("blocks when a catalog control is missing from the baseline", () => {
     const baseline = passingBaseline();
     baseline["controls"] = (baseline["controls"] as Record<string, unknown>[]).filter((c) => c["id"] !== "HDR-01");
-    const project = makeProject({ "security/baseline.yaml": baseline, "tests/authz.test.ts": "", "docs/restore-2026-06.md": "" });
+    const project = makeProject({ "security/baseline.yaml": baseline, "tests/authz.test.ts": "// AUTHZ-01\n", "docs/restore-2026-06.md": "" });
     assert.deepEqual(codes(check(project.root), "error"), ["missing-control"]);
   });
 
@@ -300,12 +302,17 @@ describe("check: hardening from the verification pass", () => {
   // decision: GW-PASS-01
   it("resolves semgrep: verifiers against the shipped rule pack and the project's rules", () => {
     const project = passingProject();
-    project.write("tools/semgrep/local.yaml", { rules: [{ id: "acme-no-eval", languages: ["ts"], message: "m", severity: "ERROR", pattern: "eval(...)" }] });
+    project.write("tools/semgrep/local.yaml", {
+      rules: [
+        { id: "acme-no-eval", languages: ["ts"], message: "m", severity: "ERROR", pattern: "eval(...)" },
+        { id: "acme-authz", languages: ["ts"], message: "m", severity: "ERROR", pattern: "x", metadata: { control: "AUTHZ-01" } },
+      ],
+    });
     const verdict = (verifier: string) => {
       project.write("security/baseline.yaml", passingBaseline([{ id: "AUTHZ-01", status: "PASS", verifier }]));
       return codes(check(project.root), "error");
     };
-    assert.deepEqual(verdict("semgrep:groundwork-prisma-raw-unsafe"), []);
+    assert.deepEqual(verdict("semgrep:acme-authz"), []);
     assert.deepEqual(verdict("semgrep:acme-no-eval"), []);
     assert.deepEqual(verdict("semgrep:does-not-exist"), ["verifier-not-found"]);
   });
@@ -339,5 +346,107 @@ describe("check: hardening from the verification pass", () => {
     const project = passingProject();
     project.write("security/baseline.yaml", { ...passingBaseline(), contexts: ["next-js"] });
     assert.deepEqual(codes(check(project.root), "error"), ["unknown-context"]);
+  });
+});
+
+// Findings from the second verification pass (2026-12-02). Each test failed before its fix.
+describe("check: hardening from the second verification pass", () => {
+  const withVerifier = (verifier: unknown, setup?: (p: ReturnType<typeof passingProject>) => void) => {
+    const project = passingProject();
+    setup?.(project);
+    project.write("security/baseline.yaml", passingBaseline([{ id: "AUTHZ-01", status: "PASS", verifier }]));
+    return codes(check(project.root), "error");
+  };
+  const workflow = (jobs: Record<string, unknown>) => ({ on: "push", jobs });
+
+  // decision: GW-PASS-01
+  it("does not treat inherited object properties as workflow jobs", () => {
+    const setup = (p: ReturnType<typeof passingProject>) => p.write(".github/workflows/plain.yml", workflow({ lint: { "runs-on": "x", steps: [] } }));
+    for (const job of ["toString", "__proto__", "constructor"]) assert.deepEqual(withVerifier(`ci:plain/${job}`, setup), ["verifier-not-found"], job);
+  });
+
+  // decision: GW-PASS-01
+  it("requires a ci: workflow to be a real workflow with a trigger and jobs", () => {
+    assert.deepEqual(withVerifier("ci:nothing", (p) => p.write(".github/workflows/nothing.yml", "")), ["verifier-not-found"]);
+    assert.deepEqual(withVerifier("ci:fake/authz", (p) => p.write(".github/workflows/fake.yml", { jobs: { authz: {} } })), ["verifier-not-found"]);
+  });
+
+  // decision: GW-PASS-01
+  it("resolves jobs of Groundwork's own reusable workflows and of local reusable workflows", () => {
+    const setup = (p: ReturnType<typeof passingProject>) => {
+      p.write(".github/workflows/groundwork-pr.yml", workflow({ groundwork: { uses: "acme/api-groundwork/.github/workflows/pr.yml@0123" } }));
+      p.write(".github/workflows/local.yml", workflow({ call: { uses: "./.github/workflows/shared.yml" } }));
+      p.write(".github/workflows/shared.yml", { on: { workflow_call: null }, jobs: { authz: { "runs-on": "x", steps: [] } } });
+    };
+    assert.deepEqual(withVerifier("ci:groundwork-pr/test", setup), []);
+    assert.deepEqual(withVerifier("ci:groundwork-pr/anything-made-up", setup), ["verifier-not-found"]);
+    assert.deepEqual(withVerifier("ci:local/authz", setup), []);
+    assert.deepEqual(withVerifier("ci:local/nope", setup), ["verifier-not-found"]);
+  });
+
+  // decision: GW-PASS-01
+  it("requires a shipped semgrep: rule to belong to the control it verifies", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "semgrep:groundwork-gha-unpinned-action" }]);
+    const findings = check(project.root).findings;
+    assert.deepEqual(findings.map((f) => f.code), ["verifier-not-found"]);
+    assert.match(findings[0]?.message ?? "", /verifies SUP-02, not AUTHZ-01/, "the shipped rule pack was loaded and its metadata read");
+  });
+
+  // decision: GW-PASS-01
+  it("requires a file verifier to name its control and to live outside security/", () => {
+    assert.deepEqual(withVerifier("tests/other.test.ts", (p) => p.write("tests/other.test.ts", "it('adds', () => {});\n")), ["verifier-not-found"]);
+    assert.deepEqual(withVerifier("security/baseline.yaml"), ["verifier-not-found"]);
+  });
+
+  // decision: GW-PASS-01
+  it("rejects verifiers and evidence that resolve outside the repository through a symlink", () => {
+    const outside = makeProject({ "secret.ts": "// AUTHZ-01\n" });
+    assert.deepEqual(
+      withVerifier("tests/link.test.ts", (p) => symlinkSync(join(outside.root, "secret.ts"), join(p.root, "tests/link.test.ts"))),
+      ["verifier-not-found"],
+    );
+  });
+
+  // decision: GW-PASS-01
+  it("reports non-string verifiers and evidence as findings instead of crashing", () => {
+    assert.deepEqual(withVerifier(123), ["malformed-entry"]);
+    const project = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: 42, evidence_date: "2026-06-01" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["malformed-entry"]);
+  });
+
+  // decision: GW-EVID-01
+  it("rejects evidence that points at nothing", () => {
+    for (const evidence of ["https://", ".", "#x", "docs"]) {
+      const project = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence, evidence_date: "2026-06-01" }]);
+      assert.ok(codes(check(project.root), "error").includes("evidence-not-found"), evidence);
+    }
+  });
+
+  // decision: GW-NA-01
+  it("rejects contexts that are not a list", () => {
+    const project = passingProject();
+    project.write("security/baseline.yaml", { ...passingBaseline(), contexts: "nextjs" });
+    assert.ok(codes(check(project.root), "error").includes("malformed-contexts"));
+  });
+
+  // decision: GW-EXC-01
+  it("rejects AI approvers by product or model name, look-alike letters or punctuation", () => {
+    for (const approver of ["Codex", "Sonnet 4", "Opus", "Cursor", "Grok", "Сlaude", "A.I.", "c-l-a-u-d-e"]) {
+      const project = passingProject([{ id: "AUTHZ-01", status: "EXCEPTION" }]);
+      project.write("security/exceptions.yaml", {
+        exceptions: [{ control: "AUTHZ-01", risk: "r", compensating_control: "c", owner: "Jane", approver, created: "2026-06-01", expires: "2026-08-01" }],
+      });
+      assert.ok(codes(check(project.root), "error").includes("exception-invalid"), approver);
+    }
+  });
+
+  // decision: GW-EXC-01
+  it("refuses YAML directives, so 1.1 merge keys can't inherit an approver", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "EXCEPTION" }]);
+    project.write(
+      "security/exceptions.yaml",
+      "%YAML 1.1\n---\ndefaults: &d {approver: Jane Doe}\nexceptions:\n  - control: AUTHZ-01\n    <<: *d\n    risk: r\n    compensating_control: c\n    owner: Jane\n    created: 2026-06-01\n    expires: 2026-08-01\n",
+    );
+    assert.throws(() => check(project.root), ConfigError);
   });
 });

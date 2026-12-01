@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, normalize } from "node:path";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { daysBetween, parseDate } from "./dates.ts";
 import { ConfigError, isRecord, readOptionalYaml, readYaml } from "./load.ts";
@@ -24,10 +24,21 @@ export const MAX_FLAG_DAYS = 30;
 export const DEFAULT_EVIDENCE_AGE_DAYS = 180;
 
 /**
- * Approvers that are clearly not a human. Exceptions must be approved by a person.
- * Substring match, so "ClaudeAI" and "Claude_Code" are caught; "ai" and "bot" only as separate words so names like Aiden or Talbot pass.
+ * Approvers that are clearly not a human. Exceptions must be approved by a person. Matched after folding look-alike
+ * letters and dropping everything but letters, so "ClaudeAI", "Claude_Code", "Сlaude" (Cyrillic С) and "c-l-a-u-d-e" are caught.
+ * Common first names (Devin, Cody) are deliberately not listed.
  */
-const NON_HUMAN_APPROVER = /claude|anthropic|chatgpt|gpt|openai|copilot|gemini|llm|assistant|agent|automation|dependabot|renovate|github-actions|(^|[^a-z])(ai|bot)([^a-z]|$)/i;
+const NON_HUMAN_NAMES = /claude|anthropic|chatgpt|gpt|openai|copilot|gemini|llm|assistant|agent|automation|dependabot|renovate|githubactions|sonnet|opus|haiku|codex|cursor|grok|mistral|llama|tabnine|windsurf|deepseek|qwen/;
+const NON_HUMAN_WORDS = /(^|[^a-z])(ai|bot)([^a-z]|$)/;
+const LOOK_ALIKES: Record<string, string> = {
+  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", к: "k", м: "m", т: "t", н: "h", в: "b", і: "i", ј: "j", ѕ: "s", ԁ: "d", ɡ: "g",
+  α: "a", ο: "o", ρ: "p", ε: "e", ι: "i", κ: "k", ν: "v", τ: "t", υ: "u", χ: "x",
+};
+
+export function isNonHumanApprover(name: string): boolean {
+  const folded = [...name.normalize("NFKC").toLowerCase()].map((ch) => LOOK_ALIKES[ch] ?? ch).join("");
+  return NON_HUMAN_NAMES.test(folded.replace(/[^a-z]/g, "")) || NON_HUMAN_WORDS.test(folded.replace(/\./g, ""));
+}
 
 /** Values that fill the approver field without naming anyone. */
 const PLACEHOLDER_APPROVER = /^(tbd|tba|todo|n\/?a|none|nobody|unknown|pending|[\W_]*)$/i;
@@ -80,7 +91,11 @@ export function runCheck(options: CheckOptions): CheckResult {
     throw new ConfigError(`${baselinePath}: expected { version: 1, project, contexts, controls: [...] }`);
   }
   const project = typeof raw["project"] === "string" ? raw["project"] : "(unnamed project)";
-  const contexts = Array.isArray(raw["contexts"]) ? raw["contexts"].filter((c): c is string => typeof c === "string") : [];
+  const rawContexts = raw["contexts"];
+  if (rawContexts !== undefined && rawContexts !== null && (!Array.isArray(rawContexts) || rawContexts.some((c) => typeof c !== "string"))) {
+    error("malformed-contexts", "contexts must be a list of context names, for example [nextjs, cookies].");
+  }
+  const contexts = Array.isArray(rawContexts) ? rawContexts.filter((c): c is string => typeof c === "string") : [];
   const ageSetting = raw["max_evidence_age_days"];
   let maxEvidenceAge = DEFAULT_EVIDENCE_AGE_DAYS;
   if (typeof ageSetting === "number" && Number.isInteger(ageSetting) && ageSetting > 365) {
@@ -240,19 +255,29 @@ function checkPass(
   error: (code: string, message: string, control?: string) => void,
 ): void {
   const id = control.id;
+  const root = options.root;
   if (control.verifyType === "evidence") {
+    if (entry.evidence !== undefined && entry.evidence !== null && typeof entry.evidence !== "string") {
+      error("malformed-entry", "evidence must be a string: a URL or a path inside the repository.", id);
+      return;
+    }
     if (!entry.evidence || entry.evidence.trim() === "") {
       failBySeverity(control.severity, "missing-evidence", "PASS requires an evidence link or path.", id);
       return;
     }
     const evidence = entry.evidence.trim();
-    if (!/^https?:\/\//i.test(evidence)) {
+    if (/^https?:/i.test(evidence)) {
+      if (!hasHost(evidence)) {
+        failBySeverity(control.severity, "evidence-not-found", `Evidence URL ${evidence} has no host.`, id);
+        return;
+      }
+    } else {
       if (isAbsolute(evidence) || normalize(evidence).startsWith("..")) {
         error("evidence-outside-repo", `Evidence ${evidence} must be a URL or a path inside the repository.`, id);
         return;
       }
-      if (!existsSync(join(options.root, evidence.split("#")[0] ?? evidence))) {
-        failBySeverity(control.severity, "evidence-not-found", `Evidence file ${evidence} does not exist.`, id);
+      if (!repoFile(root, evidence.split("#")[0] ?? "")) {
+        failBySeverity(control.severity, "evidence-not-found", `Evidence ${evidence} is not a file inside the repository.`, id);
         return;
       }
     }
@@ -270,6 +295,10 @@ function checkPass(
     return;
   }
 
+  if (entry.verifier !== undefined && entry.verifier !== null && typeof entry.verifier !== "string") {
+    error("malformed-entry", "verifier must be a string.", id);
+    return;
+  }
   if (!entry.verifier || entry.verifier.trim() === "") {
     failBySeverity(control.severity, "missing-verifier", "PASS requires a verifier (test path, ci:<workflow>[/<job>] or semgrep:<rule-id>).", id);
     return;
@@ -277,13 +306,15 @@ function checkPass(
   const verifier = entry.verifier.trim();
   const notFound = (why: string) => failBySeverity(control.severity, "verifier-not-found", `Verifier ${verifier}: ${why}`, id);
   if (/^ci:/i.test(verifier)) {
-    const problem = resolveWorkflow(options.root, verifier.slice(3));
+    const problem = resolveWorkflow(root, verifier.slice(3));
     if (problem) notFound(problem);
     return;
   }
   if (/^semgrep:/i.test(verifier)) {
     const rule = verifier.slice(8);
-    if (!semgrepRuleIds(options.root).has(rule)) notFound(`no Semgrep rule with id "${rule}" in the shipped pack or in ${PROJECT_SEMGREP_DIRS.join(", ")}.`);
+    const rules = semgrepRules(root);
+    if (!rules.has(rule)) notFound(`no Semgrep rule with id "${rule}" in the shipped pack or in ${PROJECT_SEMGREP_DIRS.join(", ")}.`);
+    else if (rules.get(rule) && rules.get(rule) !== id) notFound(`rule ${rule} verifies ${rules.get(rule)}, not ${id}.`);
     return;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(verifier)) {
@@ -295,47 +326,112 @@ function checkPass(
     return;
   }
   const filePath = verifier.split("#")[0] ?? "";
-  if (!isFile(join(options.root, filePath))) notFound("no such file in the repository.");
+  if (/^security(\/|$)/.test(normalize(filePath).replaceAll("\\", "/"))) {
+    notFound("verifiers can't live in security/; point at the test that proves the control.");
+    return;
+  }
+  const real = repoFile(root, filePath);
+  if (!real) notFound("no such file in the repository.");
+  else if (!readFileSync(real, "utf8").includes(id)) notFound(`the file doesn't mention ${id}. Tag the test with the control ID so the link can be checked.`);
 }
 
-function isFile(path: string): boolean {
+function hasHost(url: string): boolean {
   try {
-    return statSync(path).isFile();
+    return new URL(url).hostname !== "";
   } catch {
     return false;
   }
 }
 
-/** ci:<workflow>[/<job>]: the workflow file must exist and define the job, unless it calls a reusable workflow whose jobs can't be listed. */
+/** The real path of a regular file inside the repository, following symlinks only if they stay inside it. */
+function repoFile(root: string, path: string): string | undefined {
+  return insideRepo(root, path, (real) => statSync(real).isFile());
+}
+
+function repoDir(root: string, path: string): string | undefined {
+  return insideRepo(root, path, (real) => statSync(real).isDirectory());
+}
+
+function insideRepo(root: string, path: string, kind: (real: string) => boolean): string | undefined {
+  try {
+    const base = realpathSync(root);
+    const real = realpathSync(join(root, path));
+    if (real !== base && !real.startsWith(base + sep)) return undefined;
+    return kind(real) ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Jobs of Groundwork's reusable workflows, so ci:<caller>/<job> can be checked for callers. Kept in sync by a test. */
+export const GROUNDWORK_REUSABLE_JOBS: Record<string, readonly string[]> = {
+  pr: ["static", "test"],
+  main: ["container", "dast", "mutation", "sbom"],
+  weekly: ["changes", "full-suite", "rescan", "dast-full", "load", "report"],
+  gate: ["gate"],
+};
+
+/** A workflow's jobs, or why the file isn't a usable workflow. */
+function loadWorkflow(root: string, base: string): Record<string, unknown> | string {
+  const file = [".yml", ".yaml"].map((ext) => repoFile(root, base + ext)).find(Boolean);
+  if (!file) return `${base}.yml does not exist in the repository.`;
+  const workflow = readYaml(file);
+  const jobs = isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : undefined;
+  const runnable = (job: unknown) => isRecord(job) && (typeof job["uses"] === "string" || job["runs-on"] !== undefined || Array.isArray(job["steps"]));
+  if (!isRecord(workflow) || !Object.hasOwn(workflow, "on") || !jobs || !Object.values(jobs).some(runnable)) {
+    return `${base} is not a workflow with a trigger and at least one job.`;
+  }
+  return jobs;
+}
+
+/** ci:<workflow>[/<job>]: the workflow must exist and define the job, directly or in a reusable workflow it calls. */
 function resolveWorkflow(root: string, reference: string): string | undefined {
   const [name = "", job] = reference.split("/", 2);
   if (!/^[\w.-]+$/.test(name) || name.startsWith(".")) return "expected ci:<workflow>[/<job>] with a workflow file name.";
-  const file = [".yml", ".yaml"].map((ext) => join(root, ".github", "workflows", name + ext)).find(isFile);
-  if (!file) return `.github/workflows/${name}.yml does not exist.`;
-  const workflow = readYaml(file);
-  const jobs = isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : {};
-  if (job === undefined || job in jobs) return undefined;
-  const callsReusable = Object.values(jobs).some((j) => isRecord(j) && typeof j["uses"] === "string");
-  return callsReusable ? undefined : `workflow ${name} has no job "${job}".`;
+  const jobs = loadWorkflow(root, `.github/workflows/${name}`);
+  if (typeof jobs === "string") return jobs;
+  if (job === undefined || Object.hasOwn(jobs, job)) return undefined;
+  for (const caller of Object.values(jobs)) {
+    const uses = isRecord(caller) && typeof caller["uses"] === "string" ? caller["uses"] : undefined;
+    if (!uses) continue;
+    const ours = uses.match(/(?:^|\/)[\w.-]*groundwork[\w.-]*\/\.github\/workflows\/(pr|main|weekly|gate)\.ya?ml@/);
+    if (ours) {
+      if (GROUNDWORK_REUSABLE_JOBS[ours[1] ?? ""]?.includes(job)) return undefined;
+      continue;
+    }
+    const local = uses.match(/^\.\/(\.github\/workflows\/[\w.-]+)\.ya?ml$/);
+    if (local) {
+      const callee = loadWorkflow(root, local[1] ?? "");
+      if (typeof callee !== "string" && Object.hasOwn(callee, job)) return undefined;
+      continue;
+    }
+    return undefined; // A reusable workflow in another repository: its jobs can't be listed from here.
+  }
+  return `workflow ${name} has no job "${job}".`;
 }
 
-const ruleIdCache = new Map<string, Set<string>>();
+const ruleCache = new Map<string, Map<string, string | undefined>>();
 
-function semgrepRuleIds(root: string): Set<string> {
-  const cached = ruleIdCache.get(root);
+/** Semgrep rule IDs mapped to the control in their metadata (undefined when a project rule names none). */
+function semgrepRules(root: string): Map<string, string | undefined> {
+  const cached = ruleCache.get(root);
   if (cached) return cached;
-  const ids = new Set<string>();
-  for (const dir of [...SHIPPED_SEMGREP_DIRS, ...PROJECT_SEMGREP_DIRS.map((d) => join(root, d))]) {
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+  const rules = new Map<string, string | undefined>();
+  const dirs = [...SHIPPED_SEMGREP_DIRS.filter((d) => existsSync(d)), ...PROJECT_SEMGREP_DIRS.map((d) => repoDir(root, d)).filter((d): d is string => !!d)];
+  for (const dir of dirs) {
+    if (!statSync(dir).isDirectory()) continue;
     for (const name of readdirSync(dir)) {
       if (!/\.ya?ml$/.test(name) || /\.test\.ya?ml$/.test(name)) continue;
       const parsed = readOptionalYaml(join(dir, name));
-      const rules = isRecord(parsed) && Array.isArray(parsed["rules"]) ? parsed["rules"] : [];
-      for (const rule of rules) if (isRecord(rule) && typeof rule["id"] === "string") ids.add(rule["id"]);
+      for (const rule of isRecord(parsed) && Array.isArray(parsed["rules"]) ? parsed["rules"] : []) {
+        if (!isRecord(rule) || typeof rule["id"] !== "string") continue;
+        const meta = isRecord(rule["metadata"]) ? rule["metadata"] : {};
+        rules.set(rule["id"], typeof meta["control"] === "string" ? meta["control"] : undefined);
+      }
     }
   }
-  ruleIdCache.set(root, ids);
-  return ids;
+  ruleCache.set(root, rules);
+  return rules;
 }
 
 function checkNotApplicable(
@@ -382,7 +478,7 @@ export function validateException(entry: ExceptionEntry, today: Date): string[] 
   for (const field of ["risk", "compensating_control", "owner", "approver"] as const) {
     if (typeof entry[field] !== "string" || entry[field].trim() === "") problems.push(`Exception is missing "${field}".`);
   }
-  if (typeof entry.approver === "string" && NON_HUMAN_APPROVER.test(entry.approver)) {
+  if (typeof entry.approver === "string" && isNonHumanApprover(entry.approver)) {
     problems.push(`Exception approver "${entry.approver}" is not a person. Exceptions must be approved by a human owner.`);
   } else if (typeof entry.approver === "string" && entry.approver.trim() !== "" && PLACEHOLDER_APPROVER.test(entry.approver.trim())) {
     problems.push(`Exception approver "${entry.approver}" is a placeholder. Name the person who accepts the risk.`);

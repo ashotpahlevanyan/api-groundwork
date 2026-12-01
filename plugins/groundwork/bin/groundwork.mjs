@@ -4000,10 +4000,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4017,7 +4017,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep) {
+          if (!keyProps.anchor && !keyProps.tag && !sep2) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map.comment)
@@ -4041,7 +4041,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep ?? [], {
+        const valueProps = resolveProps.resolveProps(sep2 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4057,7 +4057,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep2, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4148,7 +4148,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep = "";
+        let sep2 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4162,13 +4162,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep + cb;
-              sep = "";
+                comment += sep2 + cb;
+              sep2 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep += source;
+                sep2 += source;
               hasSpace = true;
               break;
             default:
@@ -4211,18 +4211,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep && !value) {
+          if (!props.anchor && !props.tag && !sep2 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4276,8 +4276,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap && !sep && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
+        if (!isMap && !sep2 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4289,7 +4289,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep ?? [], {
+          const valueProps = resolveProps.resolveProps(sep2 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4300,8 +4300,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap && !props.found && ctx.options.strict) {
-              if (sep)
-                for (const st of sep) {
+              if (sep2)
+                for (const st of sep2) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4318,7 +4318,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep2, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4498,7 +4498,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep = "";
+      let sep2 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4515,24 +4515,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep === " ")
-            sep = "\n";
-          else if (!prevMoreIndented && sep === "\n")
-            sep = "\n\n";
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          if (sep2 === " ")
+            sep2 = "\n";
+          else if (!prevMoreIndented && sep2 === "\n")
+            sep2 = "\n\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep === "\n")
+          if (sep2 === "\n")
             value += "\n";
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          value += sep + content;
-          sep = " ";
+          value += sep2 + content;
+          sep2 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4715,25 +4715,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep = " ";
+      let sep2 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep === "\n")
-            res += sep;
+          if (sep2 === "\n")
+            res += sep2;
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          res += sep + lm;
-          sep = " ";
+          res += sep2 + lm;
+          sep2 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match = last.exec(source);
-      return res + sep + (match?.[1] ?? "");
+      return res + sep2 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5543,14 +5543,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep, value }) {
+    function stringifyItem({ start, key, sep: sep2, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep)
-        for (const st of sep)
+      if (sep2)
+        for (const st of sep2)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6717,18 +6717,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep;
+          let sep2;
           if (scalar.end) {
-            sep = scalar.end;
-            sep.push(this.sourceToken);
+            sep2 = scalar.end;
+            sep2.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep = [this.sourceToken];
+            sep2 = [this.sourceToken];
           const map = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep }]
+            items: [{ start, key: scalar, sep: sep2 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -6881,15 +6881,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep = it.sep;
-                  sep.push(this.sourceToken);
+                  const sep2 = it.sep;
+                  sep2.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep }]
+                    items: [{ start: start2, key, sep: sep2 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7083,13 +7083,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep = fc.end.splice(1, fc.end.length);
-            sep.push(this.sourceToken);
+            const sep2 = fc.end.splice(1, fc.end.length);
+            sep2.push(this.sourceToken);
             const map = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep }]
+              items: [{ start, key: fc, sep: sep2 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -7373,8 +7373,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/check.ts
-import { existsSync as existsSync2, readdirSync, statSync } from "node:fs";
-import { dirname as dirname2, isAbsolute, join as join2, normalize } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname as dirname2, isAbsolute, join as join2, normalize, sep } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/dates.ts
@@ -7422,8 +7422,10 @@ function readYaml(path) {
   if (!existsSync(path)) {
     throw new ConfigError(`File not found: ${path}`);
   }
+  const text = readFileSync(path, "utf8");
+  if (/^%/m.test(text)) throw new ConfigError(`${path}: YAML directives (%YAML, %TAG) are not allowed.`);
   try {
-    return (0, import_yaml.parse)(readFileSync(path, "utf8"), { prettyErrors: true });
+    return (0, import_yaml.parse)(text, { prettyErrors: true });
   } catch (error) {
     throw new ConfigError(`Invalid YAML in ${path}: ${error.message}`);
   }
@@ -7469,7 +7471,41 @@ function loadCatalog(path = defaultCatalogPath()) {
 var MAX_EXCEPTION_DAYS = 90;
 var MAX_FLAG_DAYS = 30;
 var DEFAULT_EVIDENCE_AGE_DAYS = 180;
-var NON_HUMAN_APPROVER = /claude|anthropic|chatgpt|gpt|openai|copilot|gemini|llm|assistant|agent|automation|dependabot|renovate|github-actions|(^|[^a-z])(ai|bot)([^a-z]|$)/i;
+var NON_HUMAN_NAMES = /claude|anthropic|chatgpt|gpt|openai|copilot|gemini|llm|assistant|agent|automation|dependabot|renovate|githubactions|sonnet|opus|haiku|codex|cursor|grok|mistral|llama|tabnine|windsurf|deepseek|qwen/;
+var NON_HUMAN_WORDS = /(^|[^a-z])(ai|bot)([^a-z]|$)/;
+var LOOK_ALIKES = {
+  \u0430: "a",
+  \u0435: "e",
+  \u043E: "o",
+  \u0440: "p",
+  \u0441: "c",
+  \u0443: "y",
+  \u0445: "x",
+  \u043A: "k",
+  \u043C: "m",
+  \u0442: "t",
+  \u043D: "h",
+  \u0432: "b",
+  \u0456: "i",
+  \u0458: "j",
+  \u0455: "s",
+  "\u0501": "d",
+  \u0261: "g",
+  \u03B1: "a",
+  \u03BF: "o",
+  \u03C1: "p",
+  \u03B5: "e",
+  \u03B9: "i",
+  \u03BA: "k",
+  \u03BD: "v",
+  \u03C4: "t",
+  \u03C5: "u",
+  \u03C7: "x"
+};
+function isNonHumanApprover(name) {
+  const folded = [...name.normalize("NFKC").toLowerCase()].map((ch) => LOOK_ALIKES[ch] ?? ch).join("");
+  return NON_HUMAN_NAMES.test(folded.replace(/[^a-z]/g, "")) || NON_HUMAN_WORDS.test(folded.replace(/\./g, ""));
+}
 var PLACEHOLDER_APPROVER = /^(tbd|tba|todo|n\/?a|none|nobody|unknown|pending|[\W_]*)$/i;
 var SHIPPED_SEMGREP_DIRS = ["../semgrep/rules", "../semgrep"].map((p) => join2(dirname2(fileURLToPath2(import.meta.url)), p));
 var PROJECT_SEMGREP_DIRS = [".semgrep", "semgrep", "tools/semgrep"];
@@ -7489,7 +7525,11 @@ function runCheck(options) {
     throw new ConfigError(`${baselinePath}: expected { version: 1, project, contexts, controls: [...] }`);
   }
   const project = typeof raw["project"] === "string" ? raw["project"] : "(unnamed project)";
-  const contexts = Array.isArray(raw["contexts"]) ? raw["contexts"].filter((c) => typeof c === "string") : [];
+  const rawContexts = raw["contexts"];
+  if (rawContexts !== void 0 && rawContexts !== null && (!Array.isArray(rawContexts) || rawContexts.some((c) => typeof c !== "string"))) {
+    error("malformed-contexts", "contexts must be a list of context names, for example [nextjs, cookies].");
+  }
+  const contexts = Array.isArray(rawContexts) ? rawContexts.filter((c) => typeof c === "string") : [];
   const ageSetting = raw["max_evidence_age_days"];
   let maxEvidenceAge = DEFAULT_EVIDENCE_AGE_DAYS;
   if (typeof ageSetting === "number" && Number.isInteger(ageSetting) && ageSetting > 365) {
@@ -7628,19 +7668,29 @@ function resolveControl(entry, catalogControl, findings) {
 }
 function checkPass(entry, control, options, maxEvidenceAge, failBySeverity, error) {
   const id = control.id;
+  const root = options.root;
   if (control.verifyType === "evidence") {
+    if (entry.evidence !== void 0 && entry.evidence !== null && typeof entry.evidence !== "string") {
+      error("malformed-entry", "evidence must be a string: a URL or a path inside the repository.", id);
+      return;
+    }
     if (!entry.evidence || entry.evidence.trim() === "") {
       failBySeverity(control.severity, "missing-evidence", "PASS requires an evidence link or path.", id);
       return;
     }
     const evidence = entry.evidence.trim();
-    if (!/^https?:\/\//i.test(evidence)) {
+    if (/^https?:/i.test(evidence)) {
+      if (!hasHost(evidence)) {
+        failBySeverity(control.severity, "evidence-not-found", `Evidence URL ${evidence} has no host.`, id);
+        return;
+      }
+    } else {
       if (isAbsolute(evidence) || normalize(evidence).startsWith("..")) {
         error("evidence-outside-repo", `Evidence ${evidence} must be a URL or a path inside the repository.`, id);
         return;
       }
-      if (!existsSync2(join2(options.root, evidence.split("#")[0] ?? evidence))) {
-        failBySeverity(control.severity, "evidence-not-found", `Evidence file ${evidence} does not exist.`, id);
+      if (!repoFile(root, evidence.split("#")[0] ?? "")) {
+        failBySeverity(control.severity, "evidence-not-found", `Evidence ${evidence} is not a file inside the repository.`, id);
         return;
       }
     }
@@ -7657,6 +7707,10 @@ function checkPass(entry, control, options, maxEvidenceAge, failBySeverity, erro
     }
     return;
   }
+  if (entry.verifier !== void 0 && entry.verifier !== null && typeof entry.verifier !== "string") {
+    error("malformed-entry", "verifier must be a string.", id);
+    return;
+  }
   if (!entry.verifier || entry.verifier.trim() === "") {
     failBySeverity(control.severity, "missing-verifier", "PASS requires a verifier (test path, ci:<workflow>[/<job>] or semgrep:<rule-id>).", id);
     return;
@@ -7664,13 +7718,15 @@ function checkPass(entry, control, options, maxEvidenceAge, failBySeverity, erro
   const verifier = entry.verifier.trim();
   const notFound = (why) => failBySeverity(control.severity, "verifier-not-found", `Verifier ${verifier}: ${why}`, id);
   if (/^ci:/i.test(verifier)) {
-    const problem = resolveWorkflow(options.root, verifier.slice(3));
+    const problem = resolveWorkflow(root, verifier.slice(3));
     if (problem) notFound(problem);
     return;
   }
   if (/^semgrep:/i.test(verifier)) {
     const rule = verifier.slice(8);
-    if (!semgrepRuleIds(options.root).has(rule)) notFound(`no Semgrep rule with id "${rule}" in the shipped pack or in ${PROJECT_SEMGREP_DIRS.join(", ")}.`);
+    const rules = semgrepRules(root);
+    if (!rules.has(rule)) notFound(`no Semgrep rule with id "${rule}" in the shipped pack or in ${PROJECT_SEMGREP_DIRS.join(", ")}.`);
+    else if (rules.get(rule) && rules.get(rule) !== id) notFound(`rule ${rule} verifies ${rules.get(rule)}, not ${id}.`);
     return;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(verifier)) {
@@ -7682,42 +7738,98 @@ function checkPass(entry, control, options, maxEvidenceAge, failBySeverity, erro
     return;
   }
   const filePath = verifier.split("#")[0] ?? "";
-  if (!isFile(join2(options.root, filePath))) notFound("no such file in the repository.");
+  if (/^security(\/|$)/.test(normalize(filePath).replaceAll("\\", "/"))) {
+    notFound("verifiers can't live in security/; point at the test that proves the control.");
+    return;
+  }
+  const real = repoFile(root, filePath);
+  if (!real) notFound("no such file in the repository.");
+  else if (!readFileSync2(real, "utf8").includes(id)) notFound(`the file doesn't mention ${id}. Tag the test with the control ID so the link can be checked.`);
 }
-function isFile(path) {
+function hasHost(url) {
   try {
-    return statSync(path).isFile();
+    return new URL(url).hostname !== "";
   } catch {
     return false;
   }
 }
+function repoFile(root, path) {
+  return insideRepo(root, path, (real) => statSync(real).isFile());
+}
+function repoDir(root, path) {
+  return insideRepo(root, path, (real) => statSync(real).isDirectory());
+}
+function insideRepo(root, path, kind) {
+  try {
+    const base = realpathSync(root);
+    const real = realpathSync(join2(root, path));
+    if (real !== base && !real.startsWith(base + sep)) return void 0;
+    return kind(real) ? real : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var GROUNDWORK_REUSABLE_JOBS = {
+  pr: ["static", "test"],
+  main: ["container", "dast", "mutation", "sbom"],
+  weekly: ["changes", "full-suite", "rescan", "dast-full", "load", "report"],
+  gate: ["gate"]
+};
+function loadWorkflow(root, base) {
+  const file = [".yml", ".yaml"].map((ext) => repoFile(root, base + ext)).find(Boolean);
+  if (!file) return `${base}.yml does not exist in the repository.`;
+  const workflow = readYaml(file);
+  const jobs = isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : void 0;
+  const runnable = (job) => isRecord(job) && (typeof job["uses"] === "string" || job["runs-on"] !== void 0 || Array.isArray(job["steps"]));
+  if (!isRecord(workflow) || !Object.hasOwn(workflow, "on") || !jobs || !Object.values(jobs).some(runnable)) {
+    return `${base} is not a workflow with a trigger and at least one job.`;
+  }
+  return jobs;
+}
 function resolveWorkflow(root, reference) {
   const [name = "", job] = reference.split("/", 2);
   if (!/^[\w.-]+$/.test(name) || name.startsWith(".")) return "expected ci:<workflow>[/<job>] with a workflow file name.";
-  const file = [".yml", ".yaml"].map((ext) => join2(root, ".github", "workflows", name + ext)).find(isFile);
-  if (!file) return `.github/workflows/${name}.yml does not exist.`;
-  const workflow = readYaml(file);
-  const jobs = isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : {};
-  if (job === void 0 || job in jobs) return void 0;
-  const callsReusable = Object.values(jobs).some((j) => isRecord(j) && typeof j["uses"] === "string");
-  return callsReusable ? void 0 : `workflow ${name} has no job "${job}".`;
+  const jobs = loadWorkflow(root, `.github/workflows/${name}`);
+  if (typeof jobs === "string") return jobs;
+  if (job === void 0 || Object.hasOwn(jobs, job)) return void 0;
+  for (const caller of Object.values(jobs)) {
+    const uses = isRecord(caller) && typeof caller["uses"] === "string" ? caller["uses"] : void 0;
+    if (!uses) continue;
+    const ours = uses.match(/(?:^|\/)[\w.-]*groundwork[\w.-]*\/\.github\/workflows\/(pr|main|weekly|gate)\.ya?ml@/);
+    if (ours) {
+      if (GROUNDWORK_REUSABLE_JOBS[ours[1] ?? ""]?.includes(job)) return void 0;
+      continue;
+    }
+    const local = uses.match(/^\.\/(\.github\/workflows\/[\w.-]+)\.ya?ml$/);
+    if (local) {
+      const callee = loadWorkflow(root, local[1] ?? "");
+      if (typeof callee !== "string" && Object.hasOwn(callee, job)) return void 0;
+      continue;
+    }
+    return void 0;
+  }
+  return `workflow ${name} has no job "${job}".`;
 }
-var ruleIdCache = /* @__PURE__ */ new Map();
-function semgrepRuleIds(root) {
-  const cached = ruleIdCache.get(root);
+var ruleCache = /* @__PURE__ */ new Map();
+function semgrepRules(root) {
+  const cached = ruleCache.get(root);
   if (cached) return cached;
-  const ids = /* @__PURE__ */ new Set();
-  for (const dir of [...SHIPPED_SEMGREP_DIRS, ...PROJECT_SEMGREP_DIRS.map((d) => join2(root, d))]) {
-    if (!existsSync2(dir) || !statSync(dir).isDirectory()) continue;
+  const rules = /* @__PURE__ */ new Map();
+  const dirs = [...SHIPPED_SEMGREP_DIRS.filter((d) => existsSync2(d)), ...PROJECT_SEMGREP_DIRS.map((d) => repoDir(root, d)).filter((d) => !!d)];
+  for (const dir of dirs) {
+    if (!statSync(dir).isDirectory()) continue;
     for (const name of readdirSync(dir)) {
       if (!/\.ya?ml$/.test(name) || /\.test\.ya?ml$/.test(name)) continue;
       const parsed = readOptionalYaml(join2(dir, name));
-      const rules = isRecord(parsed) && Array.isArray(parsed["rules"]) ? parsed["rules"] : [];
-      for (const rule of rules) if (isRecord(rule) && typeof rule["id"] === "string") ids.add(rule["id"]);
+      for (const rule of isRecord(parsed) && Array.isArray(parsed["rules"]) ? parsed["rules"] : []) {
+        if (!isRecord(rule) || typeof rule["id"] !== "string") continue;
+        const meta = isRecord(rule["metadata"]) ? rule["metadata"] : {};
+        rules.set(rule["id"], typeof meta["control"] === "string" ? meta["control"] : void 0);
+      }
     }
   }
-  ruleIdCache.set(root, ids);
-  return ids;
+  ruleCache.set(root, rules);
+  return rules;
 }
 function checkNotApplicable(entry, control, contexts, error, warn) {
   const id = control.id;
@@ -7750,7 +7862,7 @@ function validateException(entry, today) {
   for (const field of ["risk", "compensating_control", "owner", "approver"]) {
     if (typeof entry[field] !== "string" || entry[field].trim() === "") problems.push(`Exception is missing "${field}".`);
   }
-  if (typeof entry.approver === "string" && NON_HUMAN_APPROVER.test(entry.approver)) {
+  if (typeof entry.approver === "string" && isNonHumanApprover(entry.approver)) {
     problems.push(`Exception approver "${entry.approver}" is not a person. Exceptions must be approved by a human owner.`);
   } else if (typeof entry.approver === "string" && entry.approver.trim() !== "" && PLACEHOLDER_APPROVER.test(entry.approver.trim())) {
     problems.push(`Exception approver "${entry.approver}" is a placeholder. Name the person who accepts the risk.`);

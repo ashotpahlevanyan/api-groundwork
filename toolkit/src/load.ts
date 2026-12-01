@@ -17,8 +17,11 @@ export function readYaml(path: string): unknown {
   if (!existsSync(path)) {
     throw new ConfigError(`File not found: ${path}`);
   }
+  const text = readFileSync(path, "utf8");
+  // A %YAML 1.1 directive turns on merge keys (<<), which would let an entry inherit fields such as approver unseen.
+  if (/^%/m.test(text)) throw new ConfigError(`${path}: YAML directives (%YAML, %TAG) are not allowed.`);
   try {
-    return parse(readFileSync(path, "utf8"), { prettyErrors: true });
+    return parse(text, { prettyErrors: true });
   } catch (error) {
     throw new ConfigError(`Invalid YAML in ${path}: ${(error as Error).message}`);
   }

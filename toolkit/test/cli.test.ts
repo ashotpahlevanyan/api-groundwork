@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { parse } from "yaml";
 import { main } from "../src/cli.ts";
 import { KNOWN_CONTEXTS } from "../src/init.ts";
+import { GROUNDWORK_REUSABLE_JOBS } from "../src/check.ts";
 import { loadCatalog } from "../src/load.ts";
 import { renderCatalogMarkdown } from "../src/render.ts";
 import { makeProject } from "./helpers.ts";
@@ -36,6 +37,15 @@ describe("shipped runtime code (DEC-02 applied to this repository)", () => {
       const code = readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
       const hit = code.match(/node:(?:http|https|http2|net|tls|dgram|child_process|worker_threads)\b|require\("(?:http|https|http2|net|tls|dgram|child_process)"\)|\bfetch\(|XMLHttpRequest|WebSocket/);
       assert.equal(hit, null, `${path} contains ${hit?.[0]}`);
+    }
+  });
+});
+
+describe("reusable workflows", () => {
+  it("the checker's list of reusable-workflow jobs matches the workflows this repository ships", () => {
+    for (const [name, jobs] of Object.entries(GROUNDWORK_REUSABLE_JOBS)) {
+      const workflow = parse(readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
+      assert.deepEqual(Object.keys(workflow.jobs).sort(), [...jobs].sort(), name);
     }
   });
 });
