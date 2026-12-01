@@ -2,6 +2,12 @@
 
 All notable changes are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `DB-TYPE-01` (High): money is never stored or computed as a float, and timestamps are `timestamptz` serialized as RFC 3339.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

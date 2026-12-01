@@ -21,7 +21,7 @@ Hardening code that should be deleted is waste. Every capability starts as "not 
 
 ## Step 2: controls as data
 
-A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 77 controls, each with:
+A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 78 controls, each with:
 
 - a stable ID
 - a severity owned by the catalog, which a project can't downgrade

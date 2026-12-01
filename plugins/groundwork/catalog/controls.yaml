@@ -469,6 +469,13 @@ controls:
     verify_type: test
     requirement: 'Race-prone invariants are database constraints: case-insensitive unique email, idempotency keys, one active subscription, stock never below zero. Read-modify-write uses FOR UPDATE, SERIALIZABLE with retry, or a version column.'
     verification: A concurrency test per invariant (N parallel requests; the invariant holds).
+  - id: DB-TYPE-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: test
+    requirement: Money is stored as integer minor units or fixed-precision numeric with its currency, never float, real or double, and arithmetic never passes through JavaScript floats. Timestamps are timestamptz (UTC) and serialized as RFC 3339 with an offset.
+    verification: A schema test queries information_schema and fails on any float, real or double precision column and any timestamp without time zone column, plus a test that rounds a known split (for example 10.00 / 3) to the documented rule.
   - id: DB-MIG-01
     severity: H
     area: database

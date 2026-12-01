@@ -184,6 +184,9 @@ controls:
 - id: DB-INV-01
   status: PASS
   verifier: ci:groundwork-pr/test
+- id: DB-TYPE-01
+  status: PASS
+  verifier: ci:groundwork-pr/test
 - id: DB-MIG-01
   status: PASS
   verifier: ci:groundwork-pr/static
