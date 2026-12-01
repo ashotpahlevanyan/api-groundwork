@@ -133,7 +133,7 @@ jobs:
 
       - name: Semgrep (diff-aware on PRs)
         env:
-          RULES: ${{ github.workspace }}/.groundwork/toolkit/semgrep/rules
+          RULES: ${{ github.workspace }}/.groundwork/plugins/groundwork/semgrep
           RULESETS: ${{ inputs.semgrep-rulesets }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

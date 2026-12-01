@@ -1,6 +1,6 @@
 // Bundles the CLI into a single dependency-free file inside the plugin, so Claude Code can run
 // `groundwork` from the plugin's bin/ without npm install. CI rebuilds it and fails on drift.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 
 const plugin = new URL("../../plugins/groundwork/", import.meta.url);
@@ -27,7 +27,7 @@ await build({
 const toolkit = new URL("../", import.meta.url);
 copyFileSync(new URL("catalog/controls.yaml", toolkit), new URL("catalog/controls.yaml", plugin));
 mkdirSync(new URL("semgrep/", plugin), { recursive: true });
-for (const rules of ["typescript.yaml", "github-actions.yaml"]) {
+for (const rules of readdirSync(new URL("semgrep/rules/", toolkit)).filter((f) => f.endsWith(".yaml"))) {
   copyFileSync(new URL(`semgrep/rules/${rules}`, toolkit), new URL(`semgrep/${rules}`, plugin));
 }
 console.log("bundled the CLI and copied the catalog and Semgrep rules into plugins/groundwork");
