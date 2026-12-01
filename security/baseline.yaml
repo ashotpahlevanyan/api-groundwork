@@ -1,0 +1,244 @@
+# Groundwork baseline: one entry per catalog control.
+# status: PASS | FAIL | NA | EXCEPTION. Severity comes from the catalog and can't be overridden here.
+# PASS needs a verifier (test file, ci:<workflow>[/<job>], semgrep:<rule-id>) or, for evidence controls, evidence + evidence_date.
+# NA on an applicable control needs a checkable justification. EXCEPTION needs a human-approved entry in exceptions.yaml.
+# Run `groundwork check` locally; CI runs it on every PR.
+# This is Groundwork's own baseline: the toolkit held to the rules it ships.
+version: 1
+project: groundwork
+contexts:
+  - decisions
+max_evidence_age_days: 180
+controls:
+  - id: INV-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: CFG-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: CFG-02
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-02
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-03
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-04
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-05
+    status: NA
+  - id: AUTHN-06
+    status: NA
+  - id: AUTHN-07
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-08
+    status: NA
+  - id: AUTHN-09
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHN-10
+    status: NA
+  - id: AUTHZ-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHZ-02
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHZ-03
+    status: NA
+  - id: AUTHZ-04
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: AUTHZ-05
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: INP-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: INP-02
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: INP-03
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: INP-04
+    status: PASS
+    verifier: ci:ci/rules
+    notes: Prototype-pollution and deep-merge rules run on toolkit/src and the hook.
+  - id: INP-05
+    status: PASS
+    verifier: ci:ci/rules
+    notes: Injection and path-traversal rules run on toolkit/src and the hook; check.ts rejects verifier and evidence paths outside the repository.
+  - id: INP-06
+    status: PASS
+    verifier: ci:ci/rules
+    notes: ReDoS rule runs on toolkit/src and the hook.
+  - id: INP-07
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: INP-08
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: INP-09
+    status: NA
+  - id: OUT-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: OUT-02
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: RATE-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: RATE-02
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: DOS-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: SSRF-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: TP-01
+    status: PASS
+    verifier: ci:ci/rules
+    notes: install-tool.sh fetches over TLS and fails closed on checksum mismatch; the TLS-bypass rule runs on toolkit/src.
+  - id: REDIR-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: HOOK-01
+    status: NA
+  - id: FILE-01
+    status: NA
+  - id: CORS-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: HDR-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: CSRF-01
+    status: NA
+  - id: TLS-01
+    status: NA
+    justification: "Groundwork serves no HTTP traffic: it is a CLI, a Claude Code hook and CI templates with no routes, sessions or responses."
+  - id: NEXT-01
+    status: NA
+  - id: NEXT-02
+    status: NA
+  - id: NEXT-03
+    status: NA
+  - id: NEXT-04
+    status: NA
+  - id: SRV-01
+    status: NA
+  - id: LOG-01
+    status: NA
+    justification: Groundwork stores no user data and no accounts; see docs/service-facts.md (GW-PRIV-01). The CLI prints only control IDs and findings.
+  - id: AUD-01
+    status: NA
+    justification: Groundwork stores no user data and no accounts; see docs/service-facts.md (GW-PRIV-01).
+  - id: SEC-01
+    status: PASS
+    verifier: ci:ci/rules
+    notes: gitleaks over full history on every push and PR.
+  - id: SEC-02
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: SUP-01
+    status: FAIL
+    verifier: ""
+    notes: npm ci --ignore-scripts, npm audit signatures and osv-scanner run in CI, but Renovate is not installed on the repository, so grouped weekly updates do not happen. Install the Renovate GitHub app to pass.
+  - id: SUP-02
+    status: EXCEPTION
+    notes: "Actions are SHA-pinned (dogfooded Semgrep rule), permissions default to contents: read, no pull_request_target. CODEOWNERS review cannot be required for a solo maintainer; see exceptions.yaml."
+  - id: RUN-01
+    status: NA
+  - id: DB-ROLE-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-RLS-01
+    status: NA
+  - id: DB-CONN-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-TO-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-ENC-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-PII-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-BAK-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-ORM-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-INV-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-TYPE-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-MIG-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-LOG-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: DB-SEED-01
+    status: NA
+    justification: "Groundwork has no database: the CLI reads YAML files from the repository and writes nothing else."
+  - id: REL-01
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-02
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-03
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-04
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-05
+    status: NA
+    justification: No HTTP API or database. Groundwork's compatibility surface (CLI flags, baseline schema version 1, reusable workflow inputs) follows semver in CHANGELOG.md.
+  - id: REL-06
+    status: PASS
+    verifier: ci:ci/toolkit
+    notes: security/flags.yaml is checked by groundwork check; there are no flags.
+  - id: REL-07
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-08
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: REL-09
+    status: NA
+    justification: "Groundwork is not deployed: there is no container, runtime, background job or vendor integration to run."
+  - id: DEC-01
+    status: PASS
+    verifier: toolkit/test/cli.test.ts
+    notes: Every GW-* rule in docs/decisions.md has a tagged test; the test fails otherwise.
+  - id: DEC-02
+    status: PASS
+    evidence: docs/service-facts.md
+    evidence_date: 2026-12-01
+  - id: IR-01
+    status: PASS
+    evidence: docs/incident-response.md
+    evidence_date: 2026-12-01
+  - id: CI-01
+    status: PASS
+    verifier: ci:ci/rules
+    notes: Every job has timeout-minutes (dogfooded rule) and concurrency cancellation. Public repository on standard runners, so Actions minutes are free; no larger runners.

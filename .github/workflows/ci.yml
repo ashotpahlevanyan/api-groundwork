@@ -35,6 +35,7 @@ jobs:
         working-directory: toolkit
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
+          npm audit signatures
           npm run typecheck
           npm test
           npm run build
@@ -56,6 +57,9 @@ jobs:
           npx --yes @anthropic-ai/claude-code@2 plugin validate . --strict
           npx --yes @anthropic-ai/claude-code@2 plugin validate plugins/groundwork --strict
 
+      - name: This repository passes its own baseline check (last, so the steps above always report)
+        run: node plugins/groundwork/bin/groundwork.mjs check --summary
+
   rules:
     name: rules + workflows
     runs-on: ubuntu-latest
@@ -70,12 +74,24 @@ jobs:
         run: |
           toolkit/ci/install-tool.sh semgrep
           toolkit/ci/install-tool.sh gitleaks
+          toolkit/ci/install-tool.sh osv-scanner
+
+      - name: Installer smoke test for the tools only consumers' workflows use
+        run: |
+          toolkit/ci/install-tool.sh k6 && k6 version
+          toolkit/ci/install-tool.sh schemathesis && schemathesis --version
 
       - name: Semgrep rule tests
         run: semgrep --test --metrics=off toolkit/semgrep/rules
 
       - name: Dogfood the Actions rules on this repository's workflows
-        run: semgrep scan --config toolkit/semgrep/rules/github-actions.yaml --error --metrics=off .github/workflows examples
+        run: semgrep scan --config toolkit/semgrep/rules/github-actions.yaml --config toolkit/semgrep/rules/github-actions-triggers.yaml --error --metrics=off .github/workflows examples
+
+      - name: Dogfood the TypeScript rules on the CLI, hook and build scripts
+        run: semgrep scan --config toolkit/semgrep/rules/typescript.yaml --error --metrics=off toolkit/src toolkit/scripts plugins/groundwork/hooks/guard.mjs
+
+      - name: Dependency scan (osv-scanner)
+        run: osv-scanner scan source --lockfile toolkit/package-lock.json
 
       - name: Secret scan (full history)
         run: gitleaks git --redact --no-banner .
@@ -86,4 +102,4 @@ jobs:
           actionlint -color
 
       - name: shellcheck
-        run: shellcheck -x toolkit/ci/*.sh scripts/*.sh
+        run: shellcheck -x toolkit/ci/*.sh

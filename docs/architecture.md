@@ -32,18 +32,24 @@ Exit codes: `0` passed, `1` blocked, `2` usage or configuration error.
 
 ## The guard hook
 
-`plugins/groundwork/hooks/guard.mjs` is a `PreToolUse` hook for `Bash`, `Edit`, `Write` and `MultiEdit`. It is a pure decision function (unit-tested) behind a thin stdin/stdout wrapper:
+`plugins/groundwork/hooks/guard.mjs` is a `PreToolUse` hook for `Bash`, `Edit`, `Write`, `MultiEdit` and `NotebookEdit`. It is a pure decision function (unit-tested, including every bypass found by the verification pass) behind a thin stdin/stdout wrapper, with no dependencies.
 
 | Situation | Decision |
 |---|---|
-| Destructive DB command, target is a local `*_test` database | allow |
-| Destructive DB command, target is anything else | deny |
-| Destructive DB command, target unknown | ask |
-| Edit adds a scanner suppression | ask |
+| Destructive database command (ORM reset or drop, `db:reset`-style scripts, or `DROP`/`TRUNCATE`/`DELETE FROM`/`ALTER … DROP`/Mongo drops/`FLUSHALL` inside a database client) and every target it can reach is a local `*_test` database | defer to your normal permissions |
+| …and any target is something else | deny |
+| …and the target can't be determined (`$VAR`, `DATABASE_URL=`, `PG*=`, `dotenv`, `--env-file`, sourcing a `.env`, or a client with no explicit host and database: clients don't read `DATABASE_URL`) | ask |
+| A database client runs a SQL file or stdin against anything but a local test database | ask |
+| A shell command other than a plain read touches `security/{exceptions,baseline,flags}.yaml` or a scanner ignore file | ask |
+| A shell command writes, moves or deletes a file containing `@security`, including through `rm -r`, globs, `find -delete`, `git clean` or after a `cd` | ask |
+| A command or edit over 100 KB | ask (too large to inspect quickly) |
+| Edit adds a scanner suppression (counted, so a second `nosemgrep` also asks), or changes a scanner ignore file | ask |
 | Edit to a file containing `@security` | ask |
-| Edit fills `approver:` in `security/exceptions.yaml` | deny |
+| Edit or Write gives `security/exceptions.yaml` an approver value one more time than before (comments ignored; any YAML or JSON style, value on the next line, any path case), or adds anchors, merge keys, escaped keys or a YAML directive | deny |
 
-It fails open on malformed input, so a broken hook never wedges a session. CI remains the hard gate.
+Commands are split at `;`, `&&`, `||`, `|` and newlines and judged per part by its command word (after `sudo`, `env`, `npx`, `docker exec` and the like). Every database target in a part is checked (URLs with libpq `?host=`/`?dbname=` overrides, conninfo strings, every `-h`/`-d`) and the worst one decides. SQL keywords only count when the part runs a database client, with SQL comments stripped first, so `git commit -m "fix TRUNCATE"` doesn't ask. Markdown files are exempt from the suppression and `@security` checks.
+
+It fails open on malformed input, so a broken hook never wedges a session. It is a tripwire, not a sandbox: a determined script can get past any pattern list. `groundwork check` in CI is the hard gate.
 
 ## Supply chain of the pipeline itself
 

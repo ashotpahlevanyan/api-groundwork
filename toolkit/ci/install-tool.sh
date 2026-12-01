@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs a pinned CI tool into $HOME/.local/bin and verifies its checksum.
-# Usage: install-tool.sh <gitleaks|osv-scanner|trivy|oasdiff|actionlint|semgrep|schemathesis>
+# Installs a pinned CI tool into $HOME/.local/bin and verifies it: binaries against the release's
+# checksum file, Python tools against the hashes locked in requirements/*.txt.
+# Usage: install-tool.sh <gitleaks|osv-scanner|trivy|oasdiff|actionlint|k6|semgrep|schemathesis>
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,14 +69,21 @@ case "${1:-}" in
     tar -xzf "${work}/actionlint_${v}_linux_amd64.tar.gz" -C "${work}" actionlint
     install -m 0755 "${work}/actionlint" "${bin_dir}/actionlint"
     ;;
-  semgrep)
-    python3 -m pip install --quiet --disable-pip-version-check --user "semgrep==${SEMGREP_VERSION}"
+  k6)
+    v="${K6_VERSION}"
+    base="https://github.com/grafana/k6/releases/download/v${v}"
+    fetch "${base}/k6-v${v}-linux-amd64.tar.gz" "${work}/k6-v${v}-linux-amd64.tar.gz"
+    fetch "${base}/k6-v${v}-checksums.txt" "${work}/checksums.txt"
+    verify "${work}/checksums.txt" "${work}/k6-v${v}-linux-amd64.tar.gz"
+    tar -xzf "${work}/k6-v${v}-linux-amd64.tar.gz" -C "${work}" --strip-components 1 "k6-v${v}-linux-amd64/k6"
+    install -m 0755 "${work}/k6" "${bin_dir}/k6"
     ;;
-  schemathesis)
-    python3 -m pip install --quiet --disable-pip-version-check --user "schemathesis==${SCHEMATHESIS_VERSION}"
+  semgrep | schemathesis)
+    # Every package, including transitive ones, must match a locked hash.
+    python3 -m pip install --quiet --disable-pip-version-check --user --require-hashes --no-deps -r "${here}/requirements/$1.txt"
     ;;
   *)
-    echo "usage: $0 <gitleaks|osv-scanner|trivy|oasdiff|actionlint|semgrep|schemathesis>" >&2
+    echo "usage: $0 <gitleaks|osv-scanner|trivy|oasdiff|actionlint|k6|semgrep|schemathesis>" >&2
     exit 2
     ;;
 esac

@@ -14,7 +14,7 @@ jobs:
       # ok: groundwork-gha-unpinned-action
       - uses: ./.github/actions/local
       # ok: groundwork-gha-unpinned-action
-      - uses: docker://alpine:3.20
+      - uses: docker://alpine:3.20@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
   # ok: groundwork-gha-job-without-timeout
   timed:
     runs-on: ubuntu-latest
@@ -25,3 +25,34 @@ jobs:
   reusable:
     # ruleid: groundwork-gha-unpinned-action
     uses: some-org/workflows/.github/workflows/ci.yml@v1
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # ruleid: groundwork-gha-unpinned-image
+    container: { image: node:22 }
+    services:
+      db:
+        # ruleid: groundwork-gha-unpinned-image
+        image: postgres:17
+      cache:
+        # ok: groundwork-gha-unpinned-image
+        image: redis:7@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    steps:
+      # ruleid: groundwork-gha-unpinned-image
+      - uses: docker://alpine:3.20
+      # ok: groundwork-gha-unpinned-image
+      - uses: docker://alpine:3.20@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+  injection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # ruleid: groundwork-gha-script-injection
+      - run: echo "${{ github.event.pull_request.title }}"
+      # ruleid: groundwork-gha-script-injection
+      - run: git checkout ${{ github.head_ref }}
+      # ok: groundwork-gha-script-injection
+      - run: echo "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+      # ok: groundwork-gha-script-injection
+      - run: echo "${{ github.sha }} ${{ inputs.install-command }}"

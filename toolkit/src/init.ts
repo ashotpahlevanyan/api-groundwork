@@ -4,7 +4,7 @@ import { Document } from "yaml";
 import { ConfigError } from "./load.ts";
 import type { Catalog } from "./types.ts";
 
-/** Contexts a project can declare. A control whose `applies` tag isn't declared starts as NA. */
+/** Contexts of the bundled catalog, for help text. `init` and `check` validate against the catalog actually loaded; a test keeps this list in sync. */
 export const KNOWN_CONTEXTS = [
   "nextjs",
   "express-fastify",
@@ -15,6 +15,7 @@ export const KNOWN_CONTEXTS = [
   "cookies",
   "jwt",
   "api-keys",
+  "oauth",
   "container",
   "decisions",
 ] as const;
@@ -43,7 +44,7 @@ export function buildBaseline(catalog: Catalog, project: string, contexts: strin
   doc.commentBefore = [
     " Groundwork baseline: one entry per catalog control.",
     " status: PASS | FAIL | NA | EXCEPTION. Severity comes from the catalog and can't be overridden here.",
-    " PASS needs a verifier (test path, ci:<job>, semgrep:<rule>) or, for evidence controls, evidence + evidence_date.",
+    " PASS needs a verifier (test file, ci:<workflow>[/<job>], semgrep:<rule-id>) or, for evidence controls, evidence + evidence_date.",
     " NA on an applicable control needs a checkable justification. EXCEPTION needs a human-approved entry in exceptions.yaml.",
     " Run `groundwork check` locally; CI runs it on every PR.",
   ].join("\n");
@@ -74,21 +75,24 @@ flags: []
 `;
 
 export function runInit(catalog: Catalog, options: InitOptions): string[] {
-  const unknown = options.contexts.filter((c) => !(KNOWN_CONTEXTS as readonly string[]).includes(c));
+  const known = [...new Set(catalog.controls.map((c) => c.applies).filter((a) => a !== "always"))].sort();
+  const unknown = options.contexts.filter((c) => !known.includes(c));
   if (unknown.length > 0) {
-    throw new ConfigError(`Unknown context(s): ${unknown.join(", ")}. Known: ${KNOWN_CONTEXTS.join(", ")}.`);
+    throw new ConfigError(`Unknown context(s): ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
   }
   const dir = join(options.root, "security");
-  const files: [string, string][] = [
-    [join(dir, "baseline.yaml"), buildBaseline(catalog, options.project, options.contexts)],
-    [join(dir, "exceptions.yaml"), EXCEPTIONS_TEMPLATE],
-    [join(dir, "flags.yaml"), FLAGS_TEMPLATE],
-  ];
-  const existing = files.filter(([path]) => existsSync(path)).map(([path]) => path);
-  if (existing.length > 0 && !options.force) {
-    throw new ConfigError(`Refusing to overwrite ${existing.join(", ")}. Pass --force to replace them.`);
+  const baseline = join(dir, "baseline.yaml");
+  if (existsSync(baseline) && !options.force) {
+    throw new ConfigError(`Refusing to overwrite ${baseline}. Pass --force to replace it.`);
   }
   mkdirSync(dir, { recursive: true });
-  for (const [path, content] of files) writeFileSync(path, content);
-  return files.map(([path]) => path);
+  writeFileSync(baseline, buildBaseline(catalog, options.project, options.contexts));
+  const written = [baseline];
+  // Exceptions and flags hold human approvals, so they are created once and never replaced, even with --force.
+  for (const [path, content] of [[join(dir, "exceptions.yaml"), EXCEPTIONS_TEMPLATE], [join(dir, "flags.yaml"), FLAGS_TEMPLATE]] as const) {
+    if (existsSync(path)) continue;
+    writeFileSync(path, content);
+    written.push(path);
+  }
+  return written;
 }

@@ -21,7 +21,7 @@ Hardening code that should be deleted is waste. Every capability starts as "not 
 
 ## Step 2: controls as data
 
-A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 78 controls, each with:
+A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 79 controls, each with:
 
 - a stable ID
 - a severity owned by the catalog, which a project can't downgrade
@@ -35,7 +35,7 @@ A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 78 c
 - a risk exception is missing, expired, longer than 90 days, or approved by an AI
 - a feature flag has outlived 30 days
 
-Claude can draft an exception but can't approve one. The plugin's guard hook stops it from filling in the approver, and the CLI rejects non-human approvers.
+Claude can draft an exception but can't approve one. The guard hook denies Claude filling in the approver through its edit tools and asks before any shell command touches the file. Because a hook is a tripwire rather than a sandbox, the remaining gates are the CLI, which rejects AI, bot and placeholder approvers, and CODEOWNERS on `security/`, which puts every approval in front of a human reviewer. No tool can tell whether a plausible human name was typed by that human.
 
 ## Step 3: fewer, stronger tests
 

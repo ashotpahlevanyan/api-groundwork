@@ -4,7 +4,7 @@
 
 Every control is a MUST. Severity comes from this catalog, not from judgement. A control is PASS only when its verification exists and ran green, or carries dated evidence. `applies` names the project context that makes a control relevant (`always` means every project).
 
-78 controls: 16 Critical, 51 High, 11 Medium, 0 Low.
+79 controls: 16 Critical, 52 High, 11 Medium, 0 Low.
 
 ## inventory
 
@@ -83,6 +83,12 @@ Every control is a MUST. Severity comes from this catalog, not from judgement. A
 **Requirement:** Sensitive actions (password, email or payout change, exports, admin actions) require step-up or MFA.
 
 **Verification:** A test per sensitive action.
+
+### AUTHN-10 [High] (applies: oauth, verify: test)
+
+**Requirement:** OAuth and OIDC sign-in uses the authorization code flow with PKCE (S256) only, never implicit or password grants. The state parameter is random, bound to the user's session and single-use; the OIDC nonce is checked; the ID token is validated as in AUTHN-05, including azp. Accounts are linked by the provider's issuer and subject, never by email alone, and an email is trusted only when the provider marks it verified. Provider tokens stay server-side, encrypted at rest.
+
+**Verification:** Tests against a fake identity provider reject a missing or mismatched state, a reused state or code, a wrong nonce and a token for another audience, and show that an unverified provider email does not sign in to an existing account with that email.
 
 ## authorization
 

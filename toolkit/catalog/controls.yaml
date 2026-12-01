@@ -100,6 +100,13 @@ controls:
     verify_type: test
     requirement: Sensitive actions (password, email or payout change, exports, admin actions) require step-up or MFA.
     verification: A test per sensitive action.
+  - id: AUTHN-10
+    severity: H
+    area: authentication
+    applies: oauth
+    verify_type: test
+    requirement: OAuth and OIDC sign-in uses the authorization code flow with PKCE (S256) only, never implicit or password grants. The state parameter is random, bound to the user's session and single-use; the OIDC nonce is checked; the ID token is validated as in AUTHN-05, including azp. Accounts are linked by the provider's issuer and subject, never by email alone, and an email is trusted only when the provider marks it verified. Provider tokens stay server-side, encrypted at rest.
+    verification: Tests against a fake identity provider reject a missing or mismatched state, a reused state or code, a wrong nonce and a token for another audience, and show that an unverified provider email does not sign in to an existing account with that email.
 
   # Authorization
   - id: AUTHZ-01

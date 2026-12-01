@@ -1,6 +1,6 @@
 # Groundwork baseline: one entry per catalog control.
 # status: PASS | FAIL | NA | EXCEPTION. Severity comes from the catalog and can't be overridden here.
-# PASS needs a verifier (test path, ci:<job>, semgrep:<rule>) or, for evidence controls, evidence + evidence_date.
+# PASS needs a verifier (test file, ci:<workflow>[/<job>], semgrep:<rule-id>) or, for evidence controls, evidence + evidence_date.
 # NA on an applicable control needs a checkable justification. EXCEPTION needs a human-approved entry in exceptions.yaml.
 # Run `groundwork check` locally; CI runs it on every PR.
 version: 1
@@ -45,6 +45,8 @@ controls:
 - id: AUTHN-09
   status: FAIL
   notes: Step-up auth planned for payout changes (Medium, tracked).
+- id: AUTHN-10
+  status: NA
 - id: AUTHZ-01
   status: PASS
   verifier: tests/security/entrypoints.test.ts

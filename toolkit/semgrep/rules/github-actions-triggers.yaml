@@ -1,0 +1,28 @@
+# Groundwork Semgrep pack for GitHub Actions: workflow-level trigger and permission rules.
+# Tests: github-actions-triggers.test.yml (run with `semgrep --test`).
+
+rules:
+  - id: groundwork-gha-pull-request-target-checkout
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This workflow runs on pull_request_target (with secrets and a write token) and checks out the pull
+      request's code. Anyone who opens a PR can then run code with those privileges. Use pull_request, or
+      never check out or run the PR head in a pull_request_target workflow. (Groundwork SUP-02)
+    metadata:
+      control: SUP-02
+      cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
+    paths:
+      include: ["*.yml", "*.yaml"]
+    pattern-regex: (?s)\bpull_request_target\b.*?\bref:\s*["']?(\$\{\{\s*github\.(event\.pull_request\.head|head_ref)|refs/pull/)
+
+  - id: groundwork-gha-write-all-permissions
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      permissions: write-all gives GITHUB_TOKEN every write scope. Default to contents: read and grant
+      only the scopes each job needs. (Groundwork SUP-02)
+    metadata:
+      control: SUP-02
+      cwe: "CWE-250: Execution with Unnecessary Privileges"
+    pattern: 'permissions: write-all'

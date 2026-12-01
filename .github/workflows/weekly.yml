@@ -77,8 +77,9 @@ jobs:
           WORKFLOW: ${{ github.workflow }}
           FORCE: ${{ inputs.force }}
           HEAD_SHA: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          last=$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          last=$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch "$DEFAULT_BRANCH" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
           if [[ "$FORCE" == "true" || "$last" != "$HEAD_SHA" ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -96,7 +97,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -219,6 +220,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check out Groundwork toolkit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+      - name: Install k6 (checksum-verified)
+        run: '"$GITHUB_WORKSPACE/.groundwork/toolkit/ci/install-tool.sh" k6'
       - name: Start the app
         env:
           COMPOSE_FILE: ${{ inputs.compose-file }}

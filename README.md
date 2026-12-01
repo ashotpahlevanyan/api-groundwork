@@ -19,12 +19,12 @@ It has two halves that check each other:
 | | What it does | Why it's separate |
 |---|---|---|
 | **Claude Code plugin** (`plugins/groundwork`) | Skills that scope the product, audit against the baseline, fix findings test-first, consolidate tests and extract a starter template. Guard hooks block destructive DB commands, scanner suppressions and AI-approved risk exceptions. An independent verifier agent re-checks the work. | Scoping, design and fixing need judgement. |
-| **Toolkit** (`toolkit/`) | A 78-control catalog, a `groundwork` CLI that turns `security/baseline.yaml` into PASS/BLOCKED, a tested Semgrep rule pack, pinned and checksum-verified scanners, and reusable, budget-capped GitHub Actions workflows. | Checks that can be automated shouldn't depend on an AI remembering them. CI can't be talked out of a failing control. |
+| **Toolkit** (`toolkit/`) | A 79-control catalog, a `groundwork` CLI that turns `security/baseline.yaml` into PASS/BLOCKED, a tested Semgrep rule pack, pinned, checksum- or hash-verified scanners, and reusable, budget-capped GitHub Actions workflows. | Checks that can be automated shouldn't depend on an AI remembering them. CI can't be talked out of a failing control. |
 
 ```mermaid
 flowchart LR
   A[AI-built API] --> S["/groundwork:scope<br/>cut to the business core,<br/>10-sentence flow, decisions"]
-  S --> AU["/groundwork:audit<br/>78 controls, fix test-first,<br/>fewer stronger tests"]
+  S --> AU["/groundwork:audit<br/>79 controls, fix test-first,<br/>fewer stronger tests"]
   AU --> V[verifier agent<br/>independent re-check]
   V --> T["/groundwork:template<br/>Copier starter for<br/>the next project"]
   AU -. writes .-> B[(security/baseline.yaml)]
@@ -40,11 +40,11 @@ flowchart LR
 4. **Controls are data, not prose.** Each control has an ID, a catalog-owned severity and a verification method. `groundwork check` fails a PR when a Critical or High control isn't proven. Severity can't be overridden, PASS needs a verifier that exists, evidence expires, and risk exceptions need a human approver and expire within 90 days.
 5. **Fewer, stronger tests.** A behaviour matrix plus an independence rule: a new test exists only if it covers a new behaviour, needs different setup and fails for a different reason. Everything else extends an existing test. Mutation score, not test count, decides what to delete.
 6. **Security is not traded for cost.** Every Critical verifier runs on each PR, and slow scans block releases through a deploy gate instead of slowing every push. The PR lane targets about 10 billable minutes.
-7. **Practise what you ship.** This repo pins its own actions by SHA, sets timeouts, checksum-verifies every tool, tests its Semgrep rules and fails CI when generated files drift.
+7. **Practise what you ship.** This repo runs Groundwork on itself: its own [baseline](security/baseline.yaml) and [decision register](docs/decisions.md) are checked in CI. It pins actions by SHA and images by digest, verifies every downloaded tool by checksum or locked hash, tests its Semgrep rules and fails CI when generated files drift.
 
 ## What the baseline covers
 
-78 controls (16 Critical, 51 High, 11 Medium) across:
+79 controls (16 Critical, 52 High, 11 Medium) across:
 
 - **Inventory and configuration**
 - **Authentication:** password hashing parameters, JWT pinning, sessions, token lifecycles
@@ -121,7 +121,7 @@ plugins/groundwork/                 the Claude Code plugin
   bin/groundwork(.mjs)              bundled CLI, zero dependencies (generated)
   catalog/, semgrep/                copies shipped with the plugin (generated)
 toolkit/                            source of truth for enforcement
-  catalog/controls.yaml             the 78 controls
+  catalog/controls.yaml             the 79 controls
   src/, test/                       CLI (TypeScript, strict) and tests
   semgrep/rules/                    rule pack plus annotated test cases
   ci/                               pinned versions and checksum-verifying installer
@@ -132,7 +132,7 @@ examples/consumer/                  a project wired to Groundwork (passes `groun
 
 ## Status and limits
 
-- **v0.1.0.** The CLI, Semgrep rules and guard hook are unit-tested. The Semgrep pack is a focused set for patterns AI-generated TypeScript gets wrong; it complements the registry rulesets rather than replacing them.
+- **v0.2.0 (unreleased).** The CLI, Semgrep rules and guard hook are unit-tested, including every bypass found by an independent verification pass. The guard hook is a tripwire, not a sandbox; `groundwork check` in CI is the hard gate. The Semgrep pack is a focused set for patterns AI-generated TypeScript gets wrong; it complements the registry rulesets rather than replacing them.
 - The reusable workflows assume a Node.js and Postgres stack on GitHub Actions. Other stacks can use the CLI and the plugin, with their own CI.
 - The plugin's skills guide Claude; the hooks and CI enforce. Neither replaces a human security review or a lawyer. The terms-of-use work produces facts and drafts *for* legal review.
 - Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).

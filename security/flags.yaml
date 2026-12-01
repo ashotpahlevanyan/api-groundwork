@@ -1,0 +1,8 @@
+# Feature flags are for rollout only. Each lives at most 30 days, then becomes code or is deleted.
+#
+# - name: new-checkout
+#   owner: Jane Doe
+#   purpose: Gradual rollout of the new checkout flow.
+#   created: 2026-01-10
+#   expires: 2026-02-09
+flags: []

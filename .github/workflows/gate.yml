@@ -36,6 +36,7 @@ jobs:
           SHA: ${{ github.sha }}
           MAIN_WORKFLOW: ${{ inputs.main-workflow }}
           WEEKLY_WORKFLOW: ${{ inputs.weekly-workflow }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MAX_AGE_DAYS: ${{ inputs.max-weekly-age-days }}
         run: |
           set -euo pipefail
@@ -45,7 +46,7 @@ jobs:
             echo "::error::Tier 2 ($MAIN_WORKFLOW) for $SHA is '$main'. Deploy blocked."
             exit 1
           fi
-          weekly=$(gh run list --repo "$REPO" --workflow "$WEEKLY_WORKFLOW" --status completed --limit 1 \
+          weekly=$(gh run list --repo "$REPO" --workflow "$WEEKLY_WORKFLOW" --branch "$DEFAULT_BRANCH" --status completed --limit 1 \
             --json conclusion,updatedAt --jq '.[0] // {} | "\(.conclusion // "missing") \(.updatedAt // "")"')
           conclusion=${weekly%% *}
           updated=${weekly#* }

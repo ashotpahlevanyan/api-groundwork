@@ -1,0 +1,8 @@
+exceptions:
+  - control: SUP-02
+    risk: Branch protection does not require a CODEOWNERS review, so the single maintainer can merge their own change to security-relevant files without a second person.
+    compensating_control: Branch protection on main requires the ci checks (tests, baseline self-check, Semgrep dogfood, secret scan); every change lands by pull request; consumers pin by commit SHA.
+    owner: ashotpahlevanyan
+    approver: ""
+    created: 2026-12-01
+    expires: 2027-03-01

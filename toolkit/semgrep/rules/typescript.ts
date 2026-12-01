@@ -181,3 +181,44 @@ async function bulkWrites(tenantId: string) {
 }
 
 export { rawSql, ormQueries, deepMerge, commands, files, regexes, outbound, tls, redirects, tokens, bulkWrites };
+
+// --- Variants found by the verification pass (2026-12-01) ---
+
+async function sqlVariants(req: any, dataSource: any, id: string) {
+  const q = `SELECT * FROM users WHERE id = ${id}`;
+  // ruleid: groundwork-sql-string-interpolation
+  await dataSource.query(q);
+  // ruleid: groundwork-sql-string-interpolation
+  await this.db.query(`DELETE FROM t WHERE id = ${id}`);
+  // ok: groundwork-sql-string-interpolation
+  await dataSource.query("SELECT * FROM users WHERE id = $1", [id]);
+}
+
+function execVariants(name: string) {
+  const cmd = `tar -czf ${name}.tgz .`;
+  // ruleid: groundwork-child-process-injection
+  execSync(cmd);
+  // ruleid: groundwork-child-process-injection
+  child_process.spawnSync("sh", ["-c", name], { shell: true });
+  // ruleid: groundwork-child-process-injection
+  execFile(name, { shell: true });
+  // ok: groundwork-child-process-injection
+  child_process.execFile("tar", ["-czf", `${name}.tgz`, "."]);
+}
+
+function jwtCallback(token: string, key: string) {
+  // ruleid: groundwork-jwt-verify-algorithms-not-pinned
+  jwt.verify(token, key, (err: any, decoded: any) => decoded);
+  // ok: groundwork-jwt-verify-algorithms-not-pinned
+  jwt.verify(token, key, { algorithms: ["RS256"] }, (err: any, decoded: any) => decoded);
+}
+
+async function frameworkSources(ctx: any, request: Request, res: any) {
+  // ruleid: groundwork-path-traversal-user-input
+  fs.readFileSync(ctx.request.body.file);
+  // ruleid: groundwork-fetch-user-url
+  await fetch(ctx.query.url);
+  const target = new URL(request.url).searchParams.get("next");
+  // ruleid: groundwork-open-redirect
+  return Response.redirect(target);
+}

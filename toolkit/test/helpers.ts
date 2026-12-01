@@ -52,7 +52,8 @@ export function passingBaseline(overrides: Record<string, unknown>[] = []): Reco
 export function passingProject(overrides: Record<string, unknown>[] = []): Project {
   return makeProject({
     "security/baseline.yaml": passingBaseline(overrides),
-    "tests/authz.test.ts": "// verifier\n",
+    "tests/authz.test.ts": "// verifier for AUTHZ-01\n",
     "docs/restore-2026-06.md": "Restore drill notes\n",
+    ".github/workflows/headers.yml": { on: "pull_request", jobs: { headers: { "runs-on": "ubuntu-latest", steps: [] } } },
   });
 }
