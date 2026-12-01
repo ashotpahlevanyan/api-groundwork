@@ -44,7 +44,7 @@ describe("decision register (DEC-01 applied to this repository)", () => {
   it("every decision in docs/decisions.md has a test tagged with its ID, and every tag names a real decision", () => {
     const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
     const decided = new Set([...read("docs/decisions.md").matchAll(/^\| (GW-[A-Z]+-\d+) \|/gm)].map((m) => m[1]));
-    const tests = ["toolkit/test/check.test.ts", "toolkit/test/cli.test.ts", "plugins/groundwork/hooks/test/guard.test.mjs"].map(read).join("\n");
+    const tests = ["toolkit/test/check.test.ts", "toolkit/test/cli.test.ts", "plugins/groundwork/hooks/test/guard.test.mjs", "plugins/groundwork/hooks/test/guard.bypass.test.mjs"].map(read).join("\n");
     const tagged = new Set([...tests.matchAll(/\/\/ decision: (GW-[A-Z]+-\d+)/g)].map((m) => m[1]));
     assert.ok(decided.size >= 10, "docs/decisions.md lost its rows");
     assert.deepEqual([...decided].filter((id) => !tagged.has(id)), [], "decisions without a test");

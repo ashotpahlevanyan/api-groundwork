@@ -35,7 +35,7 @@ A checklist in prose is a suggestion. Groundwork's baseline is a catalog of 79 c
 - a risk exception is missing, expired, longer than 90 days, or approved by an AI
 - a feature flag has outlived 30 days
 
-Claude can draft an exception but can't approve one. The plugin's guard hook stops it from filling in the approver, and the CLI rejects non-human approvers.
+Claude can draft an exception but can't approve one. The guard hook denies Claude filling in the approver through its edit tools and asks before any shell command touches the file. Because a hook is a tripwire rather than a sandbox, the CLI is the real gate: it rejects AI, bot and placeholder approvers, so an exception Claude approved by any route still fails in CI.
 
 ## Step 3: fewer, stronger tests
 
