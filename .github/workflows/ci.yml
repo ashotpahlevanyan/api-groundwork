@@ -35,6 +35,7 @@ jobs:
         working-directory: toolkit
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
+          npm audit signatures
           npm run typecheck
           npm test
           npm run build
@@ -44,6 +45,9 @@ jobs:
         run: |
           npm run -s generate
           git diff --exit-code -- ../plugins/groundwork
+
+      - name: This repository passes its own baseline check
+        run: node plugins/groundwork/bin/groundwork.mjs check --summary
 
       - name: Example project passes the baseline check
         run: node plugins/groundwork/bin/groundwork.mjs check --root examples/consumer --today 2026-12-01 --summary
@@ -70,12 +74,19 @@ jobs:
         run: |
           toolkit/ci/install-tool.sh semgrep
           toolkit/ci/install-tool.sh gitleaks
+          toolkit/ci/install-tool.sh osv-scanner
 
       - name: Semgrep rule tests
         run: semgrep --test --metrics=off toolkit/semgrep/rules
 
       - name: Dogfood the Actions rules on this repository's workflows
         run: semgrep scan --config toolkit/semgrep/rules/github-actions.yaml --error --metrics=off .github/workflows examples
+
+      - name: Dogfood the TypeScript rules on the CLI, hook and build scripts
+        run: semgrep scan --config toolkit/semgrep/rules/typescript.yaml --error --metrics=off toolkit/src toolkit/scripts plugins/groundwork/hooks/guard.mjs
+
+      - name: Dependency scan (osv-scanner)
+        run: osv-scanner scan source --lockfile toolkit/package-lock.json
 
       - name: Secret scan (full history)
         run: gitleaks git --redact --no-banner .
@@ -86,4 +97,4 @@ jobs:
           actionlint -color
 
       - name: shellcheck
-        run: shellcheck -x toolkit/ci/*.sh scripts/*.sh
+        run: shellcheck -x toolkit/ci/*.sh

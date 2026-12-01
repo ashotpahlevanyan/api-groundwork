@@ -28,6 +28,29 @@ describe("bundled catalog", () => {
   });
 });
 
+describe("shipped runtime code (DEC-02 applied to this repository)", () => {
+  // decision: GW-PRIV-01
+  it("the bundled CLI and the guard hook contain no network or process-spawning code", () => {
+    for (const path of ["plugins/groundwork/bin/groundwork.mjs", "plugins/groundwork/hooks/guard.mjs"]) {
+      const code = readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+      const hit = code.match(/node:(?:http|https|http2|net|tls|dgram|child_process|worker_threads)\b|require\("(?:http|https|http2|net|tls|dgram|child_process)"\)|\bfetch\(|XMLHttpRequest|WebSocket/);
+      assert.equal(hit, null, `${path} contains ${hit?.[0]}`);
+    }
+  });
+});
+
+describe("decision register (DEC-01 applied to this repository)", () => {
+  it("every decision in docs/decisions.md has a test tagged with its ID, and every tag names a real decision", () => {
+    const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+    const decided = new Set([...read("docs/decisions.md").matchAll(/^\| (GW-[A-Z]+-\d+) \|/gm)].map((m) => m[1]));
+    const tests = ["toolkit/test/check.test.ts", "toolkit/test/cli.test.ts", "plugins/groundwork/hooks/test/guard.test.mjs"].map(read).join("\n");
+    const tagged = new Set([...tests.matchAll(/\/\/ decision: (GW-[A-Z]+-\d+)/g)].map((m) => m[1]));
+    assert.ok(decided.size >= 10, "docs/decisions.md lost its rows");
+    assert.deepEqual([...decided].filter((id) => !tagged.has(id)), [], "decisions without a test");
+    assert.deepEqual([...tagged].filter((id) => !decided.has(id)), [], "test tags without a decision");
+  });
+});
+
 describe("cli", () => {
   it("prints help and exits 2 with no command", async () => {
     const result = await run([]);
@@ -40,6 +63,7 @@ describe("cli", () => {
     assert.equal((await run(["check", "--nope"])).code, 2);
   });
 
+  // decision: GW-INIT-01
   it("init writes a baseline that check then blocks (applicable controls start as FAIL)", async () => {
     const project = makeProject();
     const init = await run(["init", "--project", "demo", "--contexts", "nextjs,cookies", "--root", project.root]);
@@ -57,6 +81,7 @@ describe("cli", () => {
     assert.match(check.stdout, /BLOCKED/);
   });
 
+  // decision: GW-INIT-01
   it("init refuses to overwrite without --force and rejects unknown contexts", async () => {
     const project = makeProject();
     assert.equal((await run(["init", "--project", "a", "--root", project.root])).code, 0);

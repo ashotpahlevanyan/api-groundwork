@@ -35,12 +35,14 @@ describe("destructive database commands", () => {
     assert.equal(bash(`psql "postgres://u@localhost/app_test" -c "TRUNCATE users"`), undefined);
   });
 
+  // decision: GW-GUARD-01
   it("denies them against a non-test database", () => {
     assert.equal(verdict(bash("npx prisma migrate reset --force", { DATABASE_URL: "postgres://u@prod.internal/app" })), "deny");
     assert.equal(verdict(bash(`psql postgres://u@prod.internal/app -c "DROP TABLE users"`)), "deny");
     assert.equal(verdict(bash("dropdb app", { DATABASE_URL: "postgres://u@localhost/app" })), "deny");
   });
 
+  // decision: GW-GUARD-01
   it("asks when the target is unknown", () => {
     assert.equal(verdict(bash("npx prisma db push --accept-data-loss")), "ask");
     assert.equal(verdict(bash("psql -c 'truncate orders'")), "ask");
@@ -57,6 +59,7 @@ describe("destructive database commands", () => {
 describe("edits", () => {
   const dir = mkdtempSync(join(tmpdir(), "guard-"));
 
+  // decision: GW-GUARD-02
   it("asks before adding a scanner suppression", () => {
     const result = decide({ tool_name: "Edit", cwd: dir, tool_input: { file_path: "src/a.ts", old_string: "fetch(url)", new_string: "fetch(url) // nosemgrep" } });
     assert.equal(verdict(result), "ask");
@@ -69,6 +72,7 @@ describe("edits", () => {
     assert.equal(result, undefined);
   });
 
+  // decision: GW-GUARD-02
   it("asks before changing a protected @security test", () => {
     const file = join(dir, "authz.test.ts");
     writeFileSync(file, "// @security\nit('denies other tenants', () => {});\n");
@@ -76,6 +80,7 @@ describe("edits", () => {
     assert.equal(verdict(result), "ask");
   });
 
+  // decision: GW-GUARD-02
   it("denies Claude filling in an exception approver, but allows drafting", () => {
     const path = join(dir, "security", "exceptions.yaml");
     const approved = decide({ tool_name: "Write", cwd: dir, tool_input: { file_path: path, content: "exceptions:\n  - control: DB-BAK-01\n    approver: Jane Doe\n" } });
@@ -104,6 +109,7 @@ describe("hook process", () => {
     assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, "ask");
   });
 
+  // decision: GW-GUARD-03
   it("fails open on malformed input", () => {
     const result = run("{not json");
     assert.equal(result.status, 0);

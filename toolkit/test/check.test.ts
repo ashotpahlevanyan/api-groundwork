@@ -27,6 +27,7 @@ describe("check: baseline structure", () => {
     assert.deepEqual(codes(check(project.root), "error"), ["missing-control"]);
   });
 
+  // decision: GW-X-01
   it("blocks duplicate and unknown controls", () => {
     const project = passingProject([{ id: "FOO-01", status: "PASS", verifier: "ci:x" }]);
     const baseline = passingBaseline([{ id: "FOO-01", status: "PASS", verifier: "ci:x" }]);
@@ -35,6 +36,7 @@ describe("check: baseline structure", () => {
     assert.deepEqual(codes(check(project.root), "error").sort(), ["duplicate-control", "unknown-control"]);
   });
 
+  // decision: GW-SEV-01
   it("refuses a severity override (severity is owned by the catalog)", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "tests/authz.test.ts", severity: "L" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["severity-override"]);
@@ -51,6 +53,7 @@ describe("check: baseline structure", () => {
 });
 
 describe("check: statuses", () => {
+  // decision: GW-BLOCK-01
   it("blocks a failing Critical control", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "FAIL" }]);
     const result = check(project.root);
@@ -58,6 +61,7 @@ describe("check: statuses", () => {
     assert.equal(hasBlockingFindings(result), true);
   });
 
+  // decision: GW-BLOCK-01
   it("only warns on a failing Medium control, unless --strict", () => {
     const project = passingProject([{ id: "HDR-01", status: "FAIL" }]);
     assert.deepEqual(codes(check(project.root), "warning"), ["control-failing"]);
@@ -72,11 +76,13 @@ describe("check: statuses", () => {
 });
 
 describe("check: PASS needs proof", () => {
+  // decision: GW-PASS-01
   it("blocks PASS without a verifier", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "PASS" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["missing-verifier"]);
   });
 
+  // decision: GW-PASS-01
   it("blocks PASS whose verifier file does not exist", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "tests/nope.test.ts" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["verifier-not-found"]);
@@ -87,11 +93,13 @@ describe("check: PASS needs proof", () => {
     assert.deepEqual(check(project.root).findings, []);
   });
 
+  // decision: GW-PASS-01
   it("rejects verifiers outside the repository", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "../elsewhere.ts" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["verifier-outside-repo"]);
   });
 
+  // decision: GW-PASS-01
   it("blocks evidence controls without evidence or date", () => {
     const noEvidence = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence_date: "2026-06-01" }]);
     assert.deepEqual(codes(check(noEvidence.root), "error"), ["missing-evidence"]);
@@ -106,6 +114,7 @@ describe("check: PASS needs proof", () => {
     assert.deepEqual(check(url.root).findings, []);
   });
 
+  // decision: GW-EVID-01
   it("blocks stale and future evidence", () => {
     const stale = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/restore-2026-06.md", evidence_date: "2025-01-01" }]);
     assert.deepEqual(codes(check(stale.root), "error"), ["stale-evidence"]);
@@ -118,6 +127,7 @@ describe("check: PASS needs proof", () => {
     assert.deepEqual(codes(check(project.root), "error"), ["missing-evidence-date"]);
   });
 
+  // decision: GW-EVID-01
   it("caps max_evidence_age_days at one year", () => {
     const project = passingProject();
     project.write("security/baseline.yaml", { ...passingBaseline(), max_evidence_age_days: 1000 });
@@ -130,12 +140,14 @@ describe("check: NA", () => {
     assert.deepEqual(check(passingProject().root).findings, []);
   });
 
+  // decision: GW-NA-01
   it("requires a justification when the context is declared", () => {
     const project = passingProject();
     project.write("security/baseline.yaml", { ...passingBaseline(), contexts: ["nextjs"] });
     assert.deepEqual(codes(check(project.root), "error"), ["missing-justification"]);
   });
 
+  // decision: GW-NA-01
   it("flags an always-applicable Critical NA for independent verification", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "NA", justification: "No HTTP entry points exist; this is a batch CLI." }]);
     const result = check(project.root);
@@ -143,6 +155,7 @@ describe("check: NA", () => {
     assert.equal(hasBlockingFindings(result), false);
   });
 
+  // decision: GW-NA-01
   it("rejects a token justification", () => {
     const project = passingProject([{ id: "AUTHZ-01", status: "NA", justification: "n/a" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["missing-justification"]);
@@ -175,6 +188,7 @@ describe("check: exceptions", () => {
     assert.deepEqual(codes(check(project.root), "error"), ["exception-missing"]);
   });
 
+  // decision: GW-EXC-01
   it("blocks an AI approver", () => {
     for (const approver of ["Claude", "AI agent", "renovate-bot"]) {
       const result = withException({ ...valid, approver });
@@ -182,16 +196,19 @@ describe("check: exceptions", () => {
     }
   });
 
+  // decision: GW-EXC-01
   it("blocks exceptions longer than 90 days", () => {
     const result = withException({ ...valid, expires: "2026-12-01" });
     assert.ok(result.findings.some((f) => f.message.includes("maximum is 90")));
   });
 
+  // decision: GW-EXC-01
   it("blocks expired exceptions", () => {
     const result = withException({ ...valid, created: "2026-03-01", expires: "2026-05-01" });
     assert.ok(result.findings.some((f) => f.message.includes("expired")));
   });
 
+  // decision: GW-EXC-01
   it("blocks exceptions with missing fields", () => {
     const result = withException({ control: "AUTHZ-01", created: "2026-06-01", expires: "2026-07-01" });
     assert.ok(codes(result, "error").length >= 4);
@@ -215,6 +232,7 @@ describe("check: feature flags", () => {
     assert.deepEqual(withFlags([{ name: "new-checkout", owner: "Jane", created: "2026-06-10", expires: "2026-07-05" }]).findings, []);
   });
 
+  // decision: GW-FLAG-01
   it("blocks expired, ownerless and overlong flags", () => {
     const result = withFlags([
       { name: "old", owner: "Jane", created: "2026-05-01", expires: "2026-05-20" },
@@ -237,6 +255,7 @@ describe("check: project controls", () => {
     assert.deepEqual(check(project.root).findings, []);
   });
 
+  // decision: GW-X-01
   it("blocks an incomplete X- control", () => {
     const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:billing" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["incomplete-project-control"]);
