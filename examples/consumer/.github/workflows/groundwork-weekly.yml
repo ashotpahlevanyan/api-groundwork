@@ -24,6 +24,6 @@ jobs:
       groundwork-ref: 0000000000000000000000000000000000000000
       full-test-command: npm run test:all
       mutation-command: npx stryker run
-      load-command: npx --yes k6 run load/smoke.js
+      load-command: k6 run load/smoke.js
       compose-file: compose.ci.yml
       force: ${{ inputs.force == true }}

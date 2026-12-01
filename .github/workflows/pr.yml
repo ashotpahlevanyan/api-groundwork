@@ -108,6 +108,13 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ inputs.working-directory }}/${{ inputs.lockfile }}
 
+      - name: Groundwork baseline check
+        env:
+          GROUNDWORK: ${{ github.workspace }}/.groundwork/plugins/groundwork/bin/groundwork.mjs
+        # Runs before any project code (install, lint, typecheck), which could otherwise tamper with the
+        # checker or the runner environment. One bundled file with no dependencies: a second or two.
+        run: node "$GROUNDWORK" check --summary
+
       - name: Install
         run: ${{ inputs.install-command }}
 
@@ -116,12 +123,6 @@ jobs:
 
       - name: Typecheck
         run: ${{ inputs.typecheck-command }}
-
-      - name: Groundwork baseline check
-        env:
-          GROUNDWORK: ${{ github.workspace }}/.groundwork/plugins/groundwork/bin/groundwork.mjs
-        # Single bundled file with no dependencies: no npm install, a second or two.
-        run: node "$GROUNDWORK" check --summary
 
       - name: Install scanners
         env:
@@ -186,7 +187,9 @@ jobs:
         run: |
           "$TOOLKIT/ci/install-tool.sh" osv-scanner
           osv-scanner scan source --lockfile "$LOCKFILE"
-          npx --yes lockfile-lint@4 --path "$LOCKFILE" --type npm --allowed-hosts npm --validate-https
+          # shellcheck source=/dev/null
+          source "$TOOLKIT/ci/versions.env"
+          npx --yes "lockfile-lint@${LOCKFILE_LINT_VERSION}" --path "$LOCKFILE" --type npm --allowed-hosts npm --validate-https
 
   test:
     name: test
@@ -198,7 +201,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     services:
       postgres:
-        image: ${{ inputs.postgres && 'postgres:17' || '' }}
+        image: ${{ inputs.postgres && 'postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9' || '' }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
