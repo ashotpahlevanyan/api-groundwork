@@ -1,0 +1,186 @@
+# Groundwork tier 2: once per merge to the default branch. Reusable workflow.
+#
+#   container: build the image, hadolint the Dockerfile, trivy config + image scan (High/Critical fail).
+#   dast:      start the app inside the job (docker compose, no paid environment), then run a ZAP
+#              baseline scan and a short Schemathesis run against the OpenAPI spec.
+#   mutation:  incremental mutation testing on changed security modules (your command).
+#   sbom:      CycloneDX SBOM artifact and npm registry signature verification.
+#
+# Each job is skipped when its input is empty, so a project enables what it has.
+name: groundwork-main
+
+on:
+  workflow_call:
+    inputs:
+      groundwork-repository:
+        type: string
+        default: ashotpahlevanyan/api-groundwork
+      groundwork-ref:
+        type: string
+        required: true
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      install-command:
+        type: string
+        default: npm ci
+      dockerfile:
+        description: Dockerfile path. Empty skips the container job.
+        type: string
+        default: Dockerfile
+      compose-file:
+        description: Compose file that starts the app and its database. Empty skips DAST.
+        type: string
+        default: ""
+      app-url:
+        description: Base URL of the app started by compose-file.
+        type: string
+        default: http://localhost:3000
+      openapi-path:
+        type: string
+        default: openapi.yaml
+      mutation-command:
+        description: Incremental mutation test command, e.g. "npx stryker run --incremental". Empty to skip.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    if: inputs.dockerfile != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+      - name: Lint Dockerfile (hadolint)
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          source "$TOOLKIT/ci/versions.env"
+          docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < "$DOCKERFILE"
+      - name: Build image
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+        run: docker build --file "$DOCKERFILE" --tag groundwork-scan:ci .
+      - name: Scan config and image (trivy)
+        env:
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" trivy
+          trivy config --exit-code 1 --severity HIGH,CRITICAL .
+          trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed groundwork-scan:ci
+
+  dast:
+    if: inputs.compose-file != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+      - name: Start the app (sandbox configuration, outbound side effects disabled)
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" up --detach --wait --wait-timeout 180
+      - name: ZAP baseline scan
+        env:
+          APP_URL: ${{ inputs.app-url }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          source "$TOOLKIT/ci/versions.env"
+          # Mount the workspace root so the Groundwork config is reachable whatever working-directory is.
+          docker run --rm --network host -v "$GITHUB_WORKSPACE:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t "$APP_URL" -c .groundwork/toolkit/configs/zap-baseline.conf -J zap-report.json \
+            || { code=$?; [[ $code -eq 2 ]] && echo "::warning::ZAP reported warnings" || exit $code; }
+      - name: Schemathesis (short run)
+        if: inputs.openapi-path != ''
+        env:
+          APP_URL: ${{ inputs.app-url }}
+          SPEC: ${{ inputs.openapi-path }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" schemathesis
+          schemathesis run "$SPEC" --url "$APP_URL" --checks all --max-examples 25 --workers 2
+      - name: Stop the app
+        if: always()
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" down --volumes
+
+  mutation:
+    if: inputs.mutation-command != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - name: Restore incremental mutation results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ inputs.working-directory }}/reports/stryker-incremental.json
+          key: stryker-${{ github.sha }}
+          restore-keys: stryker-
+      - run: ${{ inputs.install-command }}
+      - name: Mutation test
+        env:
+          MUTATION_COMMAND: ${{ inputs.mutation-command }}
+        run: bash -c "$MUTATION_COMMAND"
+
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: ${{ inputs.install-command }}
+      - name: Verify registry signatures
+        run: npm audit signatures
+      - name: Generate SBOM (CycloneDX)
+        run: npx --yes @cyclonedx/cyclonedx-npm@4 --output-file sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ inputs.working-directory }}/sbom.cdx.json
+          retention-days: 30

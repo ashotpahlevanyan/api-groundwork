@@ -1,0 +1,7 @@
+# squawk configuration used by Groundwork CI (control DB-MIG-01).
+# squawk flags lock-heavy and unsafe Postgres migrations: non-concurrent index builds,
+# NOT NULL without NOT VALID/VALIDATE, table rewrites, renames and drops without expand/contract.
+pg_version = "17.0"
+# Migration tools wrap each file in a transaction; lint as such.
+assume_in_transaction = true
+excluded_rules = []

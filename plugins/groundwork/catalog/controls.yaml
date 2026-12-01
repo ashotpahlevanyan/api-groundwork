@@ -1,0 +1,591 @@
+# Groundwork control catalog: the single source of truth for every baseline control.
+# Generated from this file: plugins/groundwork/skills/audit/references/controls.md
+# and the starter security/baseline.yaml produced by `groundwork init`.
+#
+# Fields:
+#   id           Stable identifier. Never reuse or renumber.
+#   severity     C (critical) | H (high) | M (medium) | L (low)
+#   area         Grouping for reports.
+#   applies      always | a context tag. `groundwork init --context` uses it to pre-mark N/A.
+#   verify_type  test | scan | config | evidence
+#   requirement  The MUST statement.
+#   verification How the control is proven. A control is PASS only with this evidence.
+
+version: 1
+controls:
+  # Inventory and configuration
+  - id: INV-01
+    severity: H
+    area: inventory
+    applies: always
+    verify_type: test
+    requirement: Every live route, server action and handler is in the OpenAPI spec or deleted. No shadow, deprecated, debug, test or seed routes; no Swagger UI or GraphQL playground in production.
+    verification: A test asserts the production build's route set equals the spec's route set.
+  - id: CFG-01
+    severity: H
+    area: configuration
+    applies: always
+    verify_type: test
+    requirement: Production boot fails fast on debug flags, dev auth bypasses, mock providers, default or weak secrets (length and entropy check), verbose errors, source maps, or --inspect.
+    verification: A boot-configuration test starts the app with each bad setting and expects a refusal.
+  - id: CFG-02
+    severity: M
+    area: configuration
+    applies: always
+    verify_type: test
+    requirement: X-Powered-By and server version headers are removed; there is no directory listing and there are no default credentials.
+    verification: A response-header test.
+
+  # Authentication
+  - id: AUTHN-01
+    severity: C
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: Passwords are hashed with argon2id (m >= 19456 KiB, t >= 2, p = 1) or bcrypt cost >= 12, with rehash-on-login when parameters change.
+    verification: A unit test reads the stored hash parameters.
+  - id: AUTHN-02
+    severity: H
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: The password policy follows NIST 800-63B (at least 8 characters, at least 64 allowed, no composition rules) and includes a breached-password check.
+    verification: Tests for each rule.
+  - id: AUTHN-03
+    severity: H
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: Login, password reset and OTP have per-account and per-IP backoff or lockout.
+    verification: A test proves the limit triggers.
+  - id: AUTHN-04
+    severity: M
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: Login, reset and signup return identical messages with comparable timing whether or not the account exists.
+    verification: An enumeration test.
+  - id: AUTHN-05
+    severity: C
+    area: authentication
+    applies: jwt
+    verify_type: test
+    requirement: JWTs have their signature verified with a pinned algorithm (alg none and HS/RS confusion rejected) and exp, iss and aud checked with bounded clock skew. Keys rotate by kid; JWKS is cached with a pinned issuer; jku and x5u are never trusted; jwt.decode is never used for authentication.
+    verification: Tests for each rejection case, plus Semgrep rules groundwork-jwt-decode-for-auth and groundwork-jwt-verify-algorithms-not-pinned.
+  - id: AUTHN-06
+    severity: H
+    area: authentication
+    applies: cookies
+    verify_type: test
+    requirement: Session cookies are HttpOnly, Secure, SameSite and __Host- prefixed. The session ID is regenerated on login and on privilege change; sessions have idle and absolute timeouts; logout and logout-everywhere invalidate server-side. Tokens are never stored in localStorage or URLs.
+    verification: Session lifecycle tests.
+  - id: AUTHN-07
+    severity: H
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: Reset, verification and magic-link tokens are random, single-use, short-lived and stored hashed. A password reset invalidates sessions; an email change requires re-verification.
+    verification: Token lifecycle tests.
+  - id: AUTHN-08
+    severity: H
+    area: authentication
+    applies: api-keys
+    verify_type: test
+    requirement: API keys are hashed at rest, scoped, rotatable and prefixed so leaks are scannable.
+    verification: API-key lifecycle tests.
+  - id: AUTHN-09
+    severity: M
+    area: authentication
+    applies: always
+    verify_type: test
+    requirement: Sensitive actions (password, email or payout change, exports, admin actions) require step-up or MFA.
+    verification: A test per sensitive action.
+
+  # Authorization
+  - id: AUTHZ-01
+    severity: C
+    area: authorization
+    applies: always
+    verify_type: test
+    requirement: Deny by default. Every route, server action, resolver, websocket handler, job and cron declares a policy from one central policy module; no inline role checks.
+    verification: A generated test enumerates all entry points and fails on any without a policy.
+  - id: AUTHZ-02
+    severity: C
+    area: authorization
+    applies: always
+    verify_type: test
+    requirement: An authorization matrix covers every entry point x every role x {own resource, other user, other tenant, anonymous} with the expected status.
+    verification: A generated matrix test against the real middleware and a real Postgres. CI fails when an entry point is missing from the matrix.
+  - id: AUTHZ-03
+    severity: C
+    area: authorization
+    applies: multi-tenant
+    verify_type: test
+    requirement: Tenant scoping is enforced in the data-access layer, not only in handlers.
+    verification: Cross-tenant tests per data-access module.
+  - id: AUTHZ-04
+    severity: H
+    area: authorization
+    applies: always
+    verify_type: test
+    requirement: Writes reject privileged fields (role, ownerId, tenantId, price, isVerified, status). Every response passes an explicit output schema, so no unlisted field leaves the API.
+    verification: A mass-assignment test per write route; an output-schema test per route.
+  - id: AUTHZ-05
+    severity: H
+    area: authorization
+    applies: always
+    verify_type: test
+    requirement: Unauthorized access to a resource returns 403 or 404 according to one documented policy, applied everywhere.
+    verification: Covered by the authorization matrix.
+
+  # Input handling
+  - id: INP-01
+    severity: H
+    area: input
+    applies: always
+    verify_type: test
+    requirement: Body, query, params and headers are validated by strict schemas generated from the single entity schema. Unknown keys are rejected with 400, never silently stripped.
+    verification: A test per route sending an unknown key.
+  - id: INP-02
+    severity: C
+    area: input
+    applies: always
+    verify_type: scan
+    requirement: There are no raw unsafe queries ($queryRawUnsafe, $executeRawUnsafe, Prisma.raw, interpolated sql.raw or knex.raw, string-built SQL). Tagged-template $queryRaw is allowed.
+    verification: Semgrep rules groundwork-prisma-raw-unsafe, groundwork-sql-string-interpolation, groundwork-knex-raw-interpolation (blocking).
+  - id: INP-03
+    severity: C
+    area: input
+    applies: always
+    verify_type: scan
+    requirement: Request data never becomes an ORM where, orderBy, include or select object directly. Sort and filter fields come from allowlists.
+    verification: Semgrep rule groundwork-orm-user-controlled-query, plus operator-injection tests.
+  - id: INP-04
+    severity: H
+    area: input
+    applies: always
+    verify_type: scan
+    requirement: __proto__, constructor and prototype keys are rejected; no unsafe deep merge (lodash merge or defaultsDeep) of user input.
+    verification: Semgrep rule groundwork-unsafe-deep-merge-user-input, plus a prototype-pollution test.
+  - id: INP-05
+    severity: H
+    area: input
+    applies: always
+    verify_type: scan
+    requirement: There is no shell, template, header, CRLF or log injection, and path traversal is blocked on every file path built from input.
+    verification: Semgrep rules groundwork-child-process-injection and groundwork-path-traversal-user-input, plus tests.
+  - id: INP-06
+    severity: M
+    area: input
+    applies: always
+    verify_type: scan
+    requirement: There are no catastrophically backtracking regexes and no user-supplied regexes.
+    verification: eslint-plugin-regexp in CI; Semgrep rule groundwork-regexp-from-user-input.
+  - id: INP-07
+    severity: H
+    area: input
+    applies: always
+    verify_type: test
+    requirement: Limits are set on body size for every parser, JSON depth, key and array counts, query-string depth, header size and bulk item counts. A wrong Content-Type gets 415.
+    verification: A limit test per parser.
+  - id: INP-08
+    severity: M
+    area: input
+    applies: always
+    verify_type: test
+    requirement: Identifiers (email, username) are Unicode-normalized and case-folded before storage and lookup.
+    verification: A test with confusable and mixed-case input.
+  - id: INP-09
+    severity: H
+    area: input
+    applies: graphql
+    verify_type: test
+    requirement: GraphQL has depth, complexity, alias and batching limits, and introspection is off in production.
+    verification: Tests for each limit.
+
+  # Output and errors
+  - id: OUT-01
+    severity: H
+    area: output
+    applies: always
+    verify_type: test
+    requirement: One global error handler returns RFC 9457 problem+json with generic messages. Responses never include stack traces, SQL or ORM details, internal IDs or upstream error text.
+    verification: A test forces each error class and inspects the body.
+  - id: OUT-02
+    severity: M
+    area: output
+    applies: always
+    verify_type: test
+    requirement: Authenticated responses send Cache-Control no-store; every response has a correct Content-Type and X-Content-Type-Options nosniff.
+    verification: A header test.
+
+  # Abuse and limits
+  - id: RATE-01
+    severity: H
+    area: abuse
+    applies: always
+    verify_type: test
+    requirement: There is a global rate limit on every route, plus stricter tiers keyed on user and IP (and account identifier for authentication). Limits use a shared store, return 429 with Retry-After, and cannot be bypassed by rotating X-Forwarded-For or varying the identifier.
+    verification: Limit and bypass tests.
+  - id: RATE-02
+    severity: H
+    area: abuse
+    applies: always
+    verify_type: test
+    requirement: Each sensitive business flow in the threat model (signup, OTP, reset, checkout, coupons, invites, exports) has quotas or velocity limits and an anti-automation hook.
+    verification: An abuse test per flow.
+  - id: DOS-01
+    severity: H
+    area: abuse
+    applies: always
+    verify_type: config
+    requirement: Server header, request and keep-alive timeouts, a per-route timeout, and timeouts on every outbound HTTP and database client are set. A maximum page size is enforced server-side, and there is no sorting on unindexed columns.
+    verification: A configuration test reads each timeout.
+
+  # Outbound, SSRF, redirects, webhooks
+  - id: SSRF-01
+    severity: C
+    area: outbound
+    applies: always
+    verify_type: test
+    requirement: Every user-influenced URL goes through one SSRF guard. The guard allows only http and https, resolves DNS and validates every resolved IP before connecting to that IP, and blocks private, loopback and link-local ranges (including 169.254.169.254 and fd00:ec2::254), unique-local, 0.0.0.0, IPv4-mapped IPv6 and alternate IP encodings. It revalidates or disables redirects and caps response size and time.
+    verification: Semgrep rule groundwork-fetch-user-url, plus a test per bypass class.
+  - id: TP-01
+    severity: H
+    area: outbound
+    applies: always
+    verify_type: scan
+    requirement: Third-party responses are schema-validated, size-capped and fetched with TLS verification on. NODE_TLS_REJECT_UNAUTHORIZED=0 and rejectUnauthorized false are banned.
+    verification: Semgrep rule groundwork-tls-verification-disabled, plus tests.
+  - id: REDIR-01
+    severity: H
+    area: outbound
+    applies: always
+    verify_type: test
+    requirement: Redirect targets (returnTo, next, OAuth redirect_uri) must exactly match an allowlist.
+    verification: Semgrep rule groundwork-open-redirect, plus tests including //evil, backslash and encoded variants.
+  - id: HOOK-01
+    severity: H
+    area: outbound
+    applies: webhooks
+    verify_type: test
+    requirement: Inbound webhooks verify an HMAC over the raw body with a constant-time compare, enforce a timestamp tolerance and a replay cache, process idempotently, reject unsigned requests and support secret rotation. Outbound webhooks go through SSRF-01.
+    verification: Tests for each property.
+
+  # Files
+  - id: FILE-01
+    severity: H
+    area: files
+    applies: uploads
+    verify_type: test
+    requirement: Uploads detect type by magic bytes; enforce size limits and per-user quotas; use server-generated names; guard against zip-slip and decompression bombs. SVG and HTML are served as attachments or from a sandboxed origin. EXIF is stripped, a malware-scan hook runs, and presigned URLs are short-lived and scoped.
+    verification: A test per property.
+
+  # Browser transport
+  - id: CORS-01
+    severity: H
+    area: transport
+    applies: always
+    verify_type: test
+    requirement: CORS uses an exact origin allowlist with no reflection, no null origin and no suffix or regex matching, and sends Vary Origin.
+    verification: A test per forbidden case.
+  - id: HDR-01
+    severity: M
+    area: transport
+    applies: always
+    verify_type: test
+    requirement: Security headers are set. HSTS max-age is at least one year with includeSubDomains. The CSP is default-src 'none' and frame-ancestors 'none' for APIs, or nonce-based for HTML. Responses also send nosniff, Referrer-Policy, framing denied, Permissions-Policy, COOP and CORP.
+    verification: A header test asserting exact values.
+  - id: CSRF-01
+    severity: H
+    area: transport
+    applies: cookies
+    verify_type: test
+    requirement: When cookies authenticate, state-changing requests require SameSite plus a CSRF token or an Origin check, and text/plain JSON bodies are rejected.
+    verification: A CSRF test.
+  - id: TLS-01
+    severity: H
+    area: transport
+    applies: always
+    verify_type: config
+    requirement: TLS 1.2 or higher only; plain HTTP is refused or redirected; trust proxy is configured so the client IP and protocol cannot be spoofed.
+    verification: Configuration tests.
+
+  # Next.js
+  - id: NEXT-01
+    severity: C
+    area: nextjs
+    applies: nextjs
+    verify_type: test
+    requirement: Every "use server" export performs authentication, authorization and a schema parse inside the action itself.
+    verification: A generated test enumerates server actions and checks each.
+  - id: NEXT-02
+    severity: C
+    area: nextjs
+    applies: nextjs
+    verify_type: test
+    requirement: Middleware is not the authorization boundary. Authorization is re-checked in route handlers or the data-access layer; Next.js is patched against CVE-2025-29927; x-middleware-subrequest is stripped at the edge.
+    verification: A bypass test plus a version check.
+  - id: NEXT-03
+    severity: C
+    area: nextjs
+    applies: nextjs
+    verify_type: scan
+    requirement: No secrets in NEXT_PUBLIC_* variables or .next/static output. Server modules import server-only, and Server Components never pass full database rows to client components.
+    verification: A build-artifact secret scan plus Semgrep.
+  - id: NEXT-04
+    severity: H
+    area: nextjs
+    applies: nextjs
+    verify_type: config
+    requirement: poweredByHeader is false; production browser source maps are off; serverActions.allowedOrigins is set; images.remotePatterns is tight; per-user data never enters the shared cache; rewrites never proxy to internal hosts.
+    verification: A configuration test reads next.config.
+
+  # Express and Fastify
+  - id: SRV-01
+    severity: H
+    area: server
+    applies: express-fastify
+    verify_type: config
+    requirement: helmet is enabled, trust proxy is set, every parser has a body limit, query-string parser limits are set, Fastify schemas set additionalProperties false without silent removal, and the error handler never returns stacks.
+    verification: Configuration tests.
+
+  # Logging and audit
+  - id: LOG-01
+    severity: H
+    area: logging
+    applies: always
+    verify_type: test
+    requirement: The logger redacts by allowlist. ORM query logging is off or parameter-redacted in production, and database errors are scrubbed before reaching error tracking.
+    verification: A test logs a request carrying a token, password and cookie and asserts all three are redacted.
+  - id: AUD-01
+    severity: H
+    area: logging
+    applies: always
+    verify_type: test
+    requirement: An append-only audit trail (who, what, when, where, target, result, request ID) records authentication events, authorization denials, role changes, admin actions, exports, deletions and secret or configuration changes. It is written to a sink the app cannot delete from, with a defined retention.
+    verification: A test per event type.
+
+  # Secrets and supply chain
+  - id: SEC-01
+    severity: C
+    area: secrets
+    applies: always
+    verify_type: scan
+    requirement: Secrets live only in a secret manager, never in the repository, image, bundle, logs or snapshots. .env files are git- and docker-ignored; leaked secrets are rotated, not just deleted.
+    verification: gitleaks over full history once, then on every diff, plus a pre-commit hook.
+  - id: SEC-02
+    severity: H
+    area: secrets
+    applies: always
+    verify_type: evidence
+    requirement: Rotation of JWT keys, database credentials and API keys is documented and has been performed.
+    verification: Dated evidence of a completed rotation.
+  - id: SUP-01
+    severity: H
+    area: supply-chain
+    applies: always
+    verify_type: scan
+    requirement: The lockfile is committed and installs are frozen; install scripts are allowlisted; registry signatures are verified. Every AI-added package is checked for existence, age, maintainers and downloads. Updates are grouped weekly with a minimum release age, and an SBOM is produced. CI fails on High or Critical vulnerabilities with an available fix.
+    verification: The osv-scanner, lockfile-lint and npm audit signatures CI jobs.
+  - id: SUP-02
+    severity: H
+    area: supply-chain
+    applies: always
+    verify_type: config
+    requirement: Actions are pinned by commit SHA; GITHUB_TOKEN has least privilege; there is no unsafe pull_request_target; no self-hosted runners on public repositories; branch protection requires CODEOWNERS on security/ and docs/decisions.md.
+    verification: Semgrep rule groundwork-gha-unpinned-action, plus a repository settings check.
+
+  # Container and runtime
+  - id: RUN-01
+    severity: H
+    area: runtime
+    applies: container
+    verify_type: scan
+    requirement: The container image is minimal, pinned by digest and built multi-stage. It runs as non-root with a read-only filesystem, dropped capabilities and no-new-privileges, NODE_ENV production, an LTS Node version, resource limits and a HEALTHCHECK.
+    verification: hadolint, trivy config and image scans, and manifest assertions.
+
+  # Database security
+  - id: DB-ROLE-01
+    severity: C
+    area: database
+    applies: always
+    verify_type: test
+    requirement: The application role has DML only. It cannot run DDL, owns nothing, has no TRUNCATE, TRIGGER or REFERENCES, and is not superuser, BYPASSRLS or CREATEROLE. Separate migration and read-only roles exist, and PUBLIC is revoked on the public schema.
+    verification: A test connects as the app role and asserts DDL fails; a grants snapshot is diffed in CI.
+  - id: DB-RLS-01
+    severity: C
+    area: database
+    applies: multi-tenant
+    verify_type: test
+    requirement: Every tenant table has ENABLE and FORCE ROW LEVEL SECURITY, with policies for all operations and WITH CHECK on writes. The tenant is set with SET LOCAL inside a transaction, and the app role does not own the tables.
+    verification: A CI query fails on any tenant table without RLS or FORCE; cross-tenant tests per table and operation.
+  - id: DB-CONN-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: config
+    requirement: The database connection uses sslmode verify-full with a pinned CA; the database is not publicly reachable; total pool size across instances and jobs stays below max_connections; the pooler mode suits prepared statements and SET LOCAL.
+    verification: A configuration test plus infrastructure evidence.
+  - id: DB-TO-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: test
+    requirement: The app role has statement_timeout, lock_timeout and idle_in_transaction_session_timeout set; ORM transaction timeouts are set.
+    verification: A test reads the role settings.
+  - id: DB-ENC-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: evidence
+    requirement: Encryption at rest is verified, including backups. High-sensitivity columns use envelope encryption with blind indexes for lookups. Passwords and tokens are hashed, never encrypted.
+    verification: Tests for column encryption plus infrastructure evidence.
+  - id: DB-PII-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: test
+    requirement: Every PII column is listed in security/pii.yaml. Retention jobs run. Erasure is a hard delete or anonymization that also covers logs, search indexes and processors, and a data export exists.
+    verification: Retention and erasure tests plus a pii.yaml coverage check.
+  - id: DB-BAK-01
+    severity: C
+    area: database
+    applies: always
+    verify_type: evidence
+    requirement: Point-in-time recovery is enabled with a defined RPO and RTO. Backups are encrypted, held in a separate account, immutable and access-restricted. A restore has actually been performed.
+    verification: Dated evidence of a restore test with its duration.
+  - id: DB-ORM-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: scan
+    requirement: There are no unscoped updateMany or deleteMany calls, no nested writes that allow relation hijacking, no implicit cascades on tenant data and no client extensions that bypass filters.
+    verification: Semgrep rule groundwork-prisma-unscoped-bulk-write, plus tests.
+  - id: DB-INV-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: test
+    requirement: 'Race-prone invariants are database constraints: case-insensitive unique email, idempotency keys, one active subscription, stock never below zero. Read-modify-write uses FOR UPDATE, SERIALIZABLE with retry, or a version column.'
+    verification: A concurrency test per invariant (N parallel requests; the invariant holds).
+  - id: DB-MIG-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: scan
+    requirement: Every migration sets lock and statement timeouts, builds indexes CONCURRENTLY, adds NOT NULL via NOT VALID then VALIDATE, avoids table rewrites, uses expand-then-contract for renames and drops, has a rollback plan and runs only as the migration role.
+    verification: squawk in CI plus a schema drift check.
+  - id: DB-LOG-01
+    severity: M
+    area: database
+    applies: always
+    verify_type: evidence
+    requirement: log_statement is not all; pg_stat_statements is restricted; audit logging is on for DDL and role changes; no unneeded extensions are installed.
+    verification: A query check plus evidence.
+  - id: DB-SEED-01
+    severity: H
+    area: database
+    applies: always
+    verify_type: test
+    requirement: Seeds and fixtures contain no real PII or credentials, the seed script refuses to run in production, and any production snapshot is anonymized.
+    verification: A seed guard test plus a fixture scan.
+
+  # Reliability
+  - id: REL-01
+    severity: C
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Every state-changing request is retry-safe. Create and payment POSTs accept idempotency keys, stored with the response, scoped to the user and expiring, and are backed by database unique constraints.
+    verification: A test sends the same request twice, concurrently and sequentially, and asserts one effect and identical responses.
+  - id: REL-02
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Side effects (email, webhooks, external sync, payment capture) go through a transactional outbox written in the same transaction as the change and delivered at least once to idempotent consumers.
+    verification: Tests show rollback emits nothing, a crash mid-send redelivers and a duplicate delivery has one effect.
+  - id: REL-03
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Every outbound call has a timeout, bounded jittered retries (idempotent operations only) and a circuit breaker. Failures of non-core dependencies degrade gracefully and never fail the core flow.
+    verification: Tests with a fake adapter returning errors and timeouts.
+  - id: REL-04
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Background jobs are idempotent, with retry limits, a dead-letter state, a lock or visibility timeout and an alert on dead-letter growth.
+    verification: Tests run each job twice and simulate a crash.
+  - id: REL-05
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: scan
+    requirement: Database and API changes are expand, migrate, contract. Responses are additive within a version.
+    verification: oasdiff breaking-change check in CI.
+  - id: REL-06
+    severity: M
+    area: reliability
+    applies: always
+    verify_type: config
+    requirement: Every feature flag has an owner and an expiry no more than 30 days out.
+    verification: groundwork check validates security/flags.yaml.
+  - id: REL-07
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: evidence
+    requirement: The money path has structured logs with request IDs, error tracking, per-route rate, error and duration metrics, and synthetic checks with alerts, each with a runbook entry.
+    verification: Evidence links plus a configuration test.
+  - id: REL-08
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Health and readiness endpoints exist and readiness checks the database. Graceful shutdown drains requests and jobs and then closes the pool.
+    verification: Lifecycle tests.
+  - id: REL-09
+    severity: H
+    area: reliability
+    applies: always
+    verify_type: test
+    requirement: Every external vendor (email, payments, storage, AI, SMS) sits behind a small port with a fake used in tests. No test calls a real vendor.
+    verification: A test-environment network guard fails on unexpected outbound hosts.
+
+  # Business-rule consistency
+  - id: DEC-01
+    severity: H
+    area: consistency
+    applies: decisions
+    verify_type: test
+    requirement: Every rule in docs/decisions.md has exactly one implementation and a passing test, and code constants match the register.
+    verification: CI cross-checks the decision IDs referenced by tests.
+  - id: DEC-02
+    severity: H
+    area: consistency
+    applies: decisions
+    verify_type: evidence
+    requirement: Facts in docs/service-facts.md (retention, processors, deletion, regions) match actual behaviour and security/pii.yaml.
+    verification: Tests plus the independent verification pass.
+
+  # Incident readiness
+  - id: IR-01
+    severity: M
+    area: incident
+    applies: always
+    verify_type: evidence
+    requirement: Authentication-anomaly alerts, a security.txt or security contact, and runbooks for key compromise and database credential leaks exist.
+    verification: Evidence links.
+
+  # CI cost
+  - id: CI-01
+    severity: M
+    area: ci-cost
+    applies: always
+    verify_type: config
+    requirement: CI has an Actions spending limit, timeout-minutes on every job, concurrency cancellation on PR workflows and short artifact retention.
+    verification: Semgrep rule groundwork-gha-job-without-timeout, plus repository billing settings evidence.

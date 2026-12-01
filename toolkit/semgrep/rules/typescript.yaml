@@ -1,0 +1,384 @@
+# Groundwork Semgrep pack for TypeScript/JavaScript APIs.
+# Each rule maps to a control in toolkit/catalog/controls.yaml (see metadata.control).
+# Tests live next to this file in typescript.ts and run with `semgrep --test`.
+
+rules:
+  # INP-02: raw SQL
+  - id: groundwork-prisma-raw-unsafe
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Raw unsafe Prisma query. $queryRawUnsafe, $executeRawUnsafe and Prisma.raw bypass parameterization.
+      Use the tagged-template form (prisma.$queryRaw`... ${value}`) or Prisma.sql. (Groundwork INP-02)
+    metadata:
+      control: INP-02
+      cwe: "CWE-89: SQL Injection"
+    pattern-either:
+      - pattern: $DB.$queryRawUnsafe(...)
+      - pattern: $DB.$executeRawUnsafe(...)
+      - pattern: Prisma.raw(...)
+
+  - id: groundwork-sql-string-interpolation
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      SQL built by string interpolation or concatenation. Pass values as parameters
+      ($1 placeholders or a tagged template) instead. (Groundwork INP-02)
+    metadata:
+      control: INP-02
+      cwe: "CWE-89: SQL Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$METHOD(`...${$E}...`, ...)
+          - pattern: $DB.$METHOD("..." + $E, ...)
+          - pattern: $DB.$METHOD($E + "...", ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(query|execute|unsafe|exec|prepare|run|all|get)$
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i)^(db|pool|client|conn|connection|pg|sql|database|tx|trx|knex|sequelize|mysql|sqlite)$
+
+  - id: groundwork-knex-raw-interpolation
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Interpolated value in a raw query builder call. Use bindings (knex.raw("? = ?", [a, b]))
+      or the ORM's tagged template. (Groundwork INP-02)
+    metadata:
+      control: INP-02
+      cwe: "CWE-89: SQL Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $Q.$RAW(`...${$E}...`, ...)
+          - pattern: $Q.$RAW("..." + $E, ...)
+          - pattern: sql.raw(`...${$E}...`)
+          - pattern: sql.raw("..." + $E)
+      - metavariable-regex:
+          metavariable: $RAW
+          regex: ^(raw|whereRaw|orWhereRaw|havingRaw|orderByRaw|groupByRaw|joinRaw|selectRaw|fromRaw)$
+
+  # INP-03: user-controlled ORM query objects
+  - id: groundwork-orm-user-controlled-query
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request data is used directly as an ORM $KEY object. Attackers can inject operators
+      (e.g. { password: { startsWith: "a" } }) or include private relations. Build the object
+      from allowlisted, schema-validated fields. (Groundwork INP-03)
+    metadata:
+      control: INP-03
+      cwe: "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
+    patterns:
+      - pattern-either:
+          - pattern: '$M.$FN({..., $KEY: $REQ.$SRC, ...})'
+          - pattern: '$M.$FN({..., $KEY: $REQ.$SRC.$FIELD, ...})'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(where|orderBy|include|select|having|cursor)$
+      - metavariable-regex:
+          metavariable: $REQ
+          regex: (?i)^(req|request)$
+      - metavariable-regex:
+          metavariable: $SRC
+          regex: ^(body|query|params)$
+
+  # INP-04: prototype pollution through deep merge
+  - id: groundwork-unsafe-deep-merge-user-input
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request data flows into a deep merge or path setter, which allows prototype pollution
+      via __proto__ or constructor keys. Validate with a strict schema and copy only known fields. (Groundwork INP-04)
+    metadata:
+      control: INP-04
+      cwe: "CWE-1321: Prototype Pollution"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(req|request)$
+      - pattern: await $REQ.json()
+    pattern-sanitizers:
+      - pattern: $SCHEMA.parse(...)
+      - pattern: $SCHEMA.safeParse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $L.merge(...)
+              - pattern: $L.mergeWith(...)
+              - pattern: $L.defaultsDeep(...)
+              - pattern: $L.set($OBJ, $X, ...)
+              - pattern: merge(...)
+              - pattern: mergeWith(...)
+              - pattern: defaultsDeep(...)
+              - pattern: deepmerge(...)
+
+  # INP-05: command injection
+  - id: groundwork-child-process-injection
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Shell command built from a dynamic value. Use execFile/spawn with an argument array and
+      no shell. (Groundwork INP-05)
+    metadata:
+      control: INP-05
+      cwe: "CWE-78: OS Command Injection"
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $CP.$EXEC(`...${$E}...`, ...)
+              - pattern: $CP.$EXEC("..." + $E, ...)
+              - pattern: $EXEC(`...${$E}...`, ...)
+              - pattern: $EXEC("..." + $E, ...)
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(exec|execSync)$
+      - pattern: '$CP.spawn($CMD, $ARGS, {..., shell: true, ...})'
+      - pattern: 'spawn($CMD, $ARGS, {..., shell: true, ...})'
+
+  # INP-05: path traversal
+  - id: groundwork-path-traversal-user-input
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request data reaches a filesystem path. Resolve the path, then assert it stays inside the
+      intended base directory (or use server-generated names). (Groundwork INP-05)
+    metadata:
+      control: INP-05
+      cwe: "CWE-22: Path Traversal"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(req|request)$
+      - pattern: $REQ.nextUrl.searchParams.get(...)
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*(safepath|safejoin|assertinside|resolveinside|containpath).*
+    pattern-sinks:
+      - patterns:
+          - pattern: $FS.$FN($P, ...)
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|unlink|unlinkSync|rm|rmSync|readdir|readdirSync|open|openSync|stat|statSync|copyFile|copyFileSync|rename|renameSync|mkdir|mkdirSync)$
+          - focus-metavariable: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.sendFile($P, ...)
+              - pattern: $RES.download($P, ...)
+          - focus-metavariable: $P
+
+  # INP-06: user-supplied regex
+  - id: groundwork-regexp-from-user-input
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      A regular expression is built from request data, which allows ReDoS. Escape the input
+      or match with plain string operations. (Groundwork INP-06)
+    metadata:
+      control: INP-06
+      cwe: "CWE-1333: Inefficient Regular Expression Complexity"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(req|request)$
+      - pattern: $REQ.nextUrl.searchParams.get(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*escape.*
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new RegExp($X, ...)
+              - pattern: RegExp($X, ...)
+          - focus-metavariable: $X
+
+  # SSRF-01: outbound request to a user URL
+  - id: groundwork-fetch-user-url
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Request data controls an outbound request URL (SSRF). Route user-influenced URLs through the
+      project's SSRF guard, which validates every resolved IP and pins the connection. (Groundwork SSRF-01)
+    metadata:
+      control: SSRF-01
+      cwe: "CWE-918: Server-Side Request Forgery"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(req|request)$
+      - pattern: $REQ.nextUrl.searchParams.get(...)
+      - pattern: await $REQ.json()
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*(ssrf|safeurl|assertsafe|allowlist|allowedurl).*
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.$M($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: got.$M($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: https.request($URL, ...)
+              - pattern: request($URL, ...)
+          - focus-metavariable: $URL
+
+  # TP-01: TLS verification disabled
+  - id: groundwork-tls-verification-disabled
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      TLS certificate verification is disabled, so any machine-in-the-middle can read and alter traffic.
+      Fix the certificate chain or pin a CA instead. (Groundwork TP-01)
+    metadata:
+      control: TP-01
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = $V'
+      - pattern: 'process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = $V'
+      - pattern: '{..., rejectUnauthorized: false, ...}'
+
+  # REDIR-01: open redirect
+  - id: groundwork-open-redirect
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Redirect target comes from request data (open redirect). Match it exactly against an
+      allowlist of paths or origins before redirecting. (Groundwork REDIR-01)
+    metadata:
+      control: REDIR-01
+      cwe: "CWE-601: Open Redirect"
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.body
+              - pattern: $REQ.query
+              - pattern: $REQ.params
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(req|request)$
+      - pattern: $REQ.nextUrl.searchParams.get(...)
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*(saferedirect|allowedredirect|validateredirect|isallowed|allowlist).*
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($URL)
+              - pattern: $RES.redirect($CODE, $URL)
+              - pattern: redirect($URL, ...)
+              - pattern: NextResponse.redirect($URL, ...)
+              - pattern: $RES.setHeader("Location", $URL)
+              - pattern: $RES.header("Location", $URL)
+          - focus-metavariable: $URL
+
+  # AUTHN-05: JWT misuse
+  - id: groundwork-jwt-decode-for-auth
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: >-
+      JWT decoded without signature verification. Never use a decoded-but-unverified token for an
+      authentication or authorization decision; use jwt.verify / jwtVerify with pinned algorithms. (Groundwork AUTHN-05)
+    metadata:
+      control: AUTHN-05
+      cwe: "CWE-345: Insufficient Verification of Data Authenticity"
+    pattern-either:
+      - patterns:
+          - pattern: $JWT.decode(...)
+          - metavariable-regex:
+              metavariable: $JWT
+              regex: ^(jwt|jsonwebtoken|JWT)$
+      - pattern: decodeJwt(...)
+
+  - id: groundwork-jwt-verify-algorithms-not-pinned
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      jwt.verify without an explicit algorithms list accepts whatever algorithm the token names.
+      Pass { algorithms: ["RS256"] } (or your single algorithm). (Groundwork AUTHN-05)
+    metadata:
+      control: AUTHN-05
+      cwe: "CWE-327: Use of a Broken or Risky Cryptographic Algorithm"
+    patterns:
+      - pattern-either:
+          - pattern: $JWT.verify($TOKEN, $KEY)
+          - pattern: $JWT.verify($TOKEN, $KEY, {...}, ...)
+      - pattern-not: '$JWT.verify($TOKEN, $KEY, {..., algorithms: $ALGS, ...}, ...)'
+      - metavariable-regex:
+          metavariable: $JWT
+          regex: ^(jwt|jsonwebtoken)$
+
+  # DB-ORM-01: unscoped bulk writes
+  - id: groundwork-prisma-unscoped-bulk-write
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Bulk write with no where clause touches every row (and every tenant). Add an explicit,
+      tenant-scoped where. (Groundwork DB-ORM-01)
+    metadata:
+      control: DB-ORM-01
+      cwe: "CWE-284: Improper Access Control"
+    pattern-either:
+      - pattern: $DB.$MODEL.deleteMany()
+      - patterns:
+          - pattern: $DB.$MODEL.$OP($ARG)
+          - metavariable-regex:
+              metavariable: $OP
+              regex: ^(deleteMany|updateMany)$
+          - metavariable-regex:
+              metavariable: $ARG
+              regex: ^\{\s*\}$
+      - patterns:
+          - pattern: '$DB.$MODEL.$OP({..., where: $W, ...})'
+          - metavariable-regex:
+              metavariable: $OP
+              regex: ^(deleteMany|updateMany)$
+          - metavariable-regex:
+              metavariable: $W
+              regex: ^\{\s*\}$
+      - patterns:
+          - pattern: $DB.$MODEL.$OP({...})
+          - pattern-not: '$DB.$MODEL.$OP({..., where: $W, ...})'
+          - metavariable-regex:
+              metavariable: $OP
+              regex: ^(deleteMany|updateMany)$

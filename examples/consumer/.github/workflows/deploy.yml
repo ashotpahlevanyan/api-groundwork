@@ -1,0 +1,22 @@
+# Deploys only when tier 2 is green for this commit and tier 3 is green within 7 days.
+name: deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: ashotpahlevanyan/api-groundwork/.github/workflows/gate.yml@0000000000000000000000000000000000000000 # v0.1.0
+    permissions:
+      actions: read
+
+  deploy:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - run: echo "Your deploy steps here."

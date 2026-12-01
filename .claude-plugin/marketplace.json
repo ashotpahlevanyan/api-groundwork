@@ -1,0 +1,16 @@
+{
+  "name": "groundwork",
+  "description": "Groundwork: scope, harden and template AI-built APIs. Claude does the judgment; the toolkit enforces it in CI.",
+  "owner": {
+    "name": "Ashot Pahlevanyan",
+    "url": "https://github.com/ashotpahlevanyan"
+  },
+  "plugins": [
+    {
+      "name": "groundwork",
+      "source": "./plugins/groundwork",
+      "category": "development",
+      "tags": ["security", "api", "testing", "ci", "architecture", "postgres", "nextjs"]
+    }
+  ]
+}

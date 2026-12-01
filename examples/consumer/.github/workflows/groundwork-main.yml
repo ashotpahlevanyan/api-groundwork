@@ -1,0 +1,23 @@
+# Tier 2 caller: once per merge to main.
+name: groundwork-main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  groundwork:
+    uses: ashotpahlevanyan/api-groundwork/.github/workflows/main.yml@0000000000000000000000000000000000000000 # v0.1.0
+    with:
+      groundwork-ref: 0000000000000000000000000000000000000000
+      dockerfile: Dockerfile
+      compose-file: compose.ci.yml
+      app-url: http://localhost:3000
+      mutation-command: npx stryker run --incremental

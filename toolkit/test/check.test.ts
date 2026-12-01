@@ -1,0 +1,244 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { hasBlockingFindings, runCheck } from "../src/check.ts";
+import { ConfigError } from "../src/load.ts";
+import { CATALOG, TODAY, makeProject, passingBaseline, passingProject } from "./helpers.ts";
+
+function check(root: string, extra: { strict?: boolean; today?: Date } = {}) {
+  return runCheck({ root, catalog: CATALOG, today: extra.today ?? TODAY, strict: extra.strict ?? false });
+}
+
+function codes(result: ReturnType<typeof check>, level?: "error" | "warning") {
+  return result.findings.filter((f) => !level || f.level === level).map((f) => f.code);
+}
+
+describe("check: baseline structure", () => {
+  it("passes a complete, evidenced baseline", () => {
+    const result = check(passingProject().root);
+    assert.deepEqual(result.findings, []);
+    assert.equal(hasBlockingFindings(result), false);
+    assert.equal(result.controls.length, 4);
+  });
+
+  it("blocks when a catalog control is missing from the baseline", () => {
+    const baseline = passingBaseline();
+    baseline["controls"] = (baseline["controls"] as Record<string, unknown>[]).filter((c) => c["id"] !== "HDR-01");
+    const project = makeProject({ "security/baseline.yaml": baseline, "tests/authz.test.ts": "", "docs/restore-2026-06.md": "" });
+    assert.deepEqual(codes(check(project.root), "error"), ["missing-control"]);
+  });
+
+  it("blocks duplicate and unknown controls", () => {
+    const project = passingProject([{ id: "FOO-01", status: "PASS", verifier: "ci:x" }]);
+    const baseline = passingBaseline([{ id: "FOO-01", status: "PASS", verifier: "ci:x" }]);
+    (baseline["controls"] as unknown[]).push({ id: "HDR-01", status: "PASS", verifier: "ci:y" });
+    project.write("security/baseline.yaml", baseline);
+    assert.deepEqual(codes(check(project.root), "error").sort(), ["duplicate-control", "unknown-control"]);
+  });
+
+  it("refuses a severity override (severity is owned by the catalog)", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "tests/authz.test.ts", severity: "L" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["severity-override"]);
+  });
+
+  it("throws a configuration error for a malformed baseline", () => {
+    const project = makeProject({ "security/baseline.yaml": { version: 2, controls: [] } });
+    assert.throws(() => check(project.root), ConfigError);
+  });
+
+  it("throws a configuration error when the baseline is missing", () => {
+    assert.throws(() => check(makeProject().root), ConfigError);
+  });
+});
+
+describe("check: statuses", () => {
+  it("blocks a failing Critical control", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "FAIL" }]);
+    const result = check(project.root);
+    assert.deepEqual(codes(result, "error"), ["control-failing"]);
+    assert.equal(hasBlockingFindings(result), true);
+  });
+
+  it("only warns on a failing Medium control, unless --strict", () => {
+    const project = passingProject([{ id: "HDR-01", status: "FAIL" }]);
+    assert.deepEqual(codes(check(project.root), "warning"), ["control-failing"]);
+    assert.equal(hasBlockingFindings(check(project.root)), false);
+    assert.deepEqual(codes(check(project.root, { strict: true }), "error"), ["control-failing"]);
+  });
+
+  it("rejects an invalid status", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "DONE" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["invalid-status"]);
+  });
+});
+
+describe("check: PASS needs proof", () => {
+  it("blocks PASS without a verifier", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["missing-verifier"]);
+  });
+
+  it("blocks PASS whose verifier file does not exist", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "tests/nope.test.ts" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["verifier-not-found"]);
+  });
+
+  it("accepts a verifier with a #fragment pointing at a test name", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "tests/authz.test.ts#deny by default" }]);
+    assert.deepEqual(check(project.root).findings, []);
+  });
+
+  it("rejects verifiers outside the repository", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier: "../elsewhere.ts" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["verifier-outside-repo"]);
+  });
+
+  it("blocks evidence controls without evidence or date", () => {
+    const noEvidence = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence_date: "2026-06-01" }]);
+    assert.deepEqual(codes(check(noEvidence.root), "error"), ["missing-evidence"]);
+    const noDate = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/restore-2026-06.md" }]);
+    assert.deepEqual(codes(check(noDate.root), "error"), ["missing-evidence-date"]);
+  });
+
+  it("blocks evidence paths that do not exist, and accepts URLs", () => {
+    const missing = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/nope.md", evidence_date: "2026-06-01" }]);
+    assert.deepEqual(codes(check(missing.root), "error"), ["evidence-not-found"]);
+    const url = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "https://example.com/runbook#restore", evidence_date: "2026-06-01" }]);
+    assert.deepEqual(check(url.root).findings, []);
+  });
+
+  it("blocks stale and future evidence", () => {
+    const stale = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/restore-2026-06.md", evidence_date: "2025-01-01" }]);
+    assert.deepEqual(codes(check(stale.root), "error"), ["stale-evidence"]);
+    const future = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/restore-2026-06.md", evidence_date: "2026-07-01" }]);
+    assert.deepEqual(codes(check(future.root), "error"), ["future-evidence"]);
+  });
+
+  it("rejects an impossible date", () => {
+    const project = passingProject([{ id: "DB-BAK-01", status: "PASS", evidence: "docs/restore-2026-06.md", evidence_date: "2026-02-30" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["missing-evidence-date"]);
+  });
+
+  it("caps max_evidence_age_days at one year", () => {
+    const project = passingProject();
+    project.write("security/baseline.yaml", { ...passingBaseline(), max_evidence_age_days: 1000 });
+    assert.deepEqual(codes(check(project.root), "error"), ["evidence-age-too-long"]);
+  });
+});
+
+describe("check: NA", () => {
+  it("accepts NA without justification when the context is not declared", () => {
+    assert.deepEqual(check(passingProject().root).findings, []);
+  });
+
+  it("requires a justification when the context is declared", () => {
+    const project = passingProject();
+    project.write("security/baseline.yaml", { ...passingBaseline(), contexts: ["nextjs"] });
+    assert.deepEqual(codes(check(project.root), "error"), ["missing-justification"]);
+  });
+
+  it("flags an always-applicable Critical NA for independent verification", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "NA", justification: "No HTTP entry points exist; this is a batch CLI." }]);
+    const result = check(project.root);
+    assert.deepEqual(codes(result, "warning"), ["na-needs-verification"]);
+    assert.equal(hasBlockingFindings(result), false);
+  });
+
+  it("rejects a token justification", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "NA", justification: "n/a" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["missing-justification"]);
+  });
+});
+
+describe("check: exceptions", () => {
+  const valid = {
+    control: "AUTHZ-01",
+    risk: "Matrix test not yet generated for admin routes.",
+    compensating_control: "Admin routes behind VPN.",
+    owner: "Jane Doe",
+    approver: "Jane Doe",
+    created: "2026-06-01",
+    expires: "2026-08-01",
+  };
+
+  function withException(entry: Record<string, unknown>) {
+    const project = passingProject([{ id: "AUTHZ-01", status: "EXCEPTION" }]);
+    project.write("security/exceptions.yaml", { exceptions: [entry] });
+    return check(project.root);
+  }
+
+  it("accepts a valid, human-approved, unexpired exception", () => {
+    assert.deepEqual(withException(valid).findings, []);
+  });
+
+  it("blocks EXCEPTION without an entry", () => {
+    const project = passingProject([{ id: "AUTHZ-01", status: "EXCEPTION" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["exception-missing"]);
+  });
+
+  it("blocks an AI approver", () => {
+    for (const approver of ["Claude", "AI agent", "renovate-bot"]) {
+      const result = withException({ ...valid, approver });
+      assert.ok(result.findings.some((f) => f.code === "exception-invalid" && f.message.includes("not a person")), approver);
+    }
+  });
+
+  it("blocks exceptions longer than 90 days", () => {
+    const result = withException({ ...valid, expires: "2026-12-01" });
+    assert.ok(result.findings.some((f) => f.message.includes("maximum is 90")));
+  });
+
+  it("blocks expired exceptions", () => {
+    const result = withException({ ...valid, created: "2026-03-01", expires: "2026-05-01" });
+    assert.ok(result.findings.some((f) => f.message.includes("expired")));
+  });
+
+  it("blocks exceptions with missing fields", () => {
+    const result = withException({ control: "AUTHZ-01", created: "2026-06-01", expires: "2026-07-01" });
+    assert.ok(codes(result, "error").length >= 4);
+  });
+
+  it("warns about stale exception entries", () => {
+    const project = passingProject();
+    project.write("security/exceptions.yaml", { exceptions: [valid] });
+    assert.deepEqual(codes(check(project.root), "warning"), ["stale-exception"]);
+  });
+});
+
+describe("check: feature flags", () => {
+  function withFlags(flags: unknown[]) {
+    const project = passingProject();
+    project.write("security/flags.yaml", { flags });
+    return check(project.root);
+  }
+
+  it("accepts a short-lived owned flag", () => {
+    assert.deepEqual(withFlags([{ name: "new-checkout", owner: "Jane", created: "2026-06-10", expires: "2026-07-05" }]).findings, []);
+  });
+
+  it("blocks expired, ownerless and overlong flags", () => {
+    const result = withFlags([
+      { name: "old", owner: "Jane", created: "2026-05-01", expires: "2026-05-20" },
+      { name: "orphan", created: "2026-06-10", expires: "2026-06-20" },
+      { name: "forever", owner: "Jane", created: "2026-06-10", expires: "2026-12-31" },
+    ]);
+    assert.deepEqual(codes(result, "error").sort(), ["flag-expired", "flag-no-owner", "flag-too-long"]);
+  });
+
+  it("treats an empty flags file as fine", () => {
+    const project = passingProject();
+    project.write("security/flags.yaml", "flags: []\n");
+    assert.deepEqual(check(project.root).findings, []);
+  });
+});
+
+describe("check: project controls", () => {
+  it("accepts a complete X- control", () => {
+    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:billing", severity: "H", verify_type: "test", requirement: "Invoices are immutable once issued." }]);
+    assert.deepEqual(check(project.root).findings, []);
+  });
+
+  it("blocks an incomplete X- control", () => {
+    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:billing" }]);
+    assert.deepEqual(codes(check(project.root), "error"), ["incomplete-project-control"]);
+  });
+});

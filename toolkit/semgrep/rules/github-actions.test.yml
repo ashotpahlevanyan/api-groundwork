@@ -1,0 +1,27 @@
+name: semgrep-test-fixture
+on: push
+jobs:
+  # ruleid: groundwork-gha-job-without-timeout
+  untimed:
+    runs-on: ubuntu-latest
+    steps:
+      # ruleid: groundwork-gha-unpinned-action
+      - uses: actions/checkout@v4
+      # ruleid: groundwork-gha-unpinned-action
+      - uses: some-org/some-action@main
+      # ok: groundwork-gha-unpinned-action
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # ok: groundwork-gha-unpinned-action
+      - uses: ./.github/actions/local
+      # ok: groundwork-gha-unpinned-action
+      - uses: docker://alpine:3.20
+  # ok: groundwork-gha-job-without-timeout
+  timed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo ok
+  # ok: groundwork-gha-job-without-timeout
+  reusable:
+    # ruleid: groundwork-gha-unpinned-action
+    uses: some-org/workflows/.github/workflows/ci.yml@v1

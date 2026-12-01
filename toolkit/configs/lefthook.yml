@@ -1,0 +1,16 @@
+# Tier 0: free local checks before anything costs CI minutes.
+# Copy to your repository root as lefthook.yml, then run `npx lefthook install`.
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      run: gitleaks git --staged --redact --no-banner
+    lint:
+      glob: "*.{ts,tsx,js,mjs,cjs}"
+      run: npx eslint --no-warn-ignored {staged_files}
+    typecheck:
+      glob: "*.{ts,tsx}"
+      run: npx tsc --noEmit -p .
+    baseline:
+      glob: "security/*.yaml"
+      run: npx groundwork check

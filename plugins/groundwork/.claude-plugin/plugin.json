@@ -1,0 +1,25 @@
+{
+  "name": "groundwork",
+  "displayName": "Groundwork",
+  "version": "0.1.0",
+  "description": "Scope, harden and template AI-built APIs: cut to what the business needs, enforce a 77-control security and reliability baseline, consolidate tests, and keep CI cheap.",
+  "author": {
+    "name": "Ashot Pahlevanyan",
+    "url": "https://github.com/ashotpahlevanyan"
+  },
+  "homepage": "https://github.com/ashotpahlevanyan/api-groundwork",
+  "repository": "https://github.com/ashotpahlevanyan/api-groundwork",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "api",
+    "audit",
+    "testing",
+    "owasp",
+    "postgres",
+    "nextjs",
+    "ci",
+    "architecture"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

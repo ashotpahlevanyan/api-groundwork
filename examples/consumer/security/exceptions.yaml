@@ -1,0 +1,9 @@
+# Illustrative risk acceptance. Approved by a human owner, expires within 90 days.
+exceptions:
+  - control: DB-BAK-01
+    risk: PITR is enabled but a full restore drill has not been run on the new cluster yet.
+    compensating_control: Nightly logical dumps to a separate account, verified by checksum.
+    owner: Jane Doe
+    approver: Jane Doe
+    created: "2026-11-15"
+    expires: "2027-01-15"

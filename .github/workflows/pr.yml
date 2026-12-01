@@ -1,0 +1,234 @@
+# Groundwork tier 1: every pull request. Reusable workflow.
+#
+# Two fat jobs (each job is billed rounded up to the minute, so fewer jobs cost less):
+#   static: lint, typecheck, baseline check, diff-aware Semgrep, gitleaks, and path-filtered
+#           migration lint, OpenAPI breaking-change check and dependency scan.
+#   test:   the project's test command against one Postgres service. Every Critical control's
+#           verifier must live in this suite. Skipped on draft PRs.
+#
+# Call it from your repository (pin by SHA):
+#   jobs:
+#     groundwork:
+#       uses: ashotpahlevanyan/api-groundwork/.github/workflows/pr.yml@<sha> # v0.1.0
+#       with: { groundwork-ref: <same sha> }
+name: groundwork-pr
+
+on:
+  workflow_call:
+    inputs:
+      groundwork-repository:
+        description: Repository that hosts the Groundwork toolkit.
+        type: string
+        default: ashotpahlevanyan/api-groundwork
+      groundwork-ref:
+        description: Toolkit ref. Pass the same commit SHA you pinned this workflow to.
+        type: string
+        required: true
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      install-command:
+        type: string
+        default: npm ci
+      lint-command:
+        type: string
+        default: npm run lint --if-present
+      typecheck-command:
+        type: string
+        default: npm run typecheck --if-present
+      test-command:
+        type: string
+        default: npm test
+      postgres:
+        description: Start a Postgres service for the test job.
+        type: boolean
+        default: true
+      migrations-glob:
+        description: Glob of SQL migration files to lint with squawk when they change.
+        type: string
+        default: "**/migrations/**/*.sql"
+      openapi-path:
+        description: OpenAPI document checked for breaking changes. Empty to skip.
+        type: string
+        default: openapi.yaml
+      lockfile:
+        type: string
+        default: package-lock.json
+      semgrep-rulesets:
+        description: Extra Semgrep registry rulesets, space-separated.
+        type: string
+        default: p/owasp-top-ten p/nodejs p/typescript p/secrets
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out Groundwork toolkit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+
+      - name: Detect changed areas
+        id: changes
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          list-files: shell
+          filters: |
+            migrations:
+              - '${{ inputs.migrations-glob }}'
+            openapi:
+              - '${{ inputs.openapi-path }}'
+            lockfile:
+              - '${{ inputs.lockfile }}'
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/${{ inputs.lockfile }}
+
+      - name: Install
+        run: ${{ inputs.install-command }}
+
+      - name: Lint
+        run: ${{ inputs.lint-command }}
+
+      - name: Typecheck
+        run: ${{ inputs.typecheck-command }}
+
+      - name: Groundwork baseline check
+        env:
+          GROUNDWORK: ${{ github.workspace }}/.groundwork/plugins/groundwork/bin/groundwork.mjs
+        # Single bundled file with no dependencies: no npm install, a second or two.
+        run: node "$GROUNDWORK" check --summary
+
+      - name: Install scanners
+        env:
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" semgrep
+          "$TOOLKIT/ci/install-tool.sh" gitleaks
+
+      - name: Semgrep (diff-aware on PRs)
+        env:
+          RULES: ${{ github.workspace }}/.groundwork/toolkit/semgrep/rules
+          RULESETS: ${{ inputs.semgrep-rulesets }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          configs=(--config "$RULES")
+          for ruleset in $RULESETS; do configs+=(--config "$ruleset"); done
+          baseline=()
+          if [[ -n "$BASE_SHA" ]]; then baseline=(--baseline-commit "$BASE_SHA"); fi
+          semgrep scan "${configs[@]}" "${baseline[@]}" --error --metrics=off \
+            --exclude .groundwork --exclude node_modules --exclude dist
+
+      - name: Secret scan (gitleaks, new commits only)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE_SHA" ]]; then
+            gitleaks git --redact --no-banner --log-opts="${BASE_SHA}..HEAD" .
+          else
+            gitleaks git --redact --no-banner --log-opts="-1" .
+          fi
+
+      - name: Migration lint (squawk)
+        if: steps.changes.outputs.migrations == 'true'
+        env:
+          FILES: ${{ steps.changes.outputs.migrations_files }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          source "$TOOLKIT/ci/versions.env"
+          # shellcheck disable=SC2086
+          npx --yes "squawk-cli@${SQUAWK_VERSION}" --config "$TOOLKIT/configs/squawk.toml" $FILES
+
+      - name: OpenAPI breaking changes (oasdiff)
+        if: steps.changes.outputs.openapi == 'true' && github.event.pull_request.base.sha != ''
+        env:
+          SPEC: ${{ inputs.openapi-path }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" oasdiff
+          if git cat-file -e "${BASE_SHA}:${SPEC}" 2>/dev/null; then
+            git show "${BASE_SHA}:${SPEC}" > "$RUNNER_TEMP/base-openapi.yaml"
+            oasdiff breaking "$RUNNER_TEMP/base-openapi.yaml" "$SPEC" --fail-on ERR
+          else
+            echo "No base spec; first version of $SPEC."
+          fi
+
+      - name: Dependency scan (osv-scanner)
+        if: steps.changes.outputs.lockfile == 'true'
+        env:
+          LOCKFILE: ${{ inputs.lockfile }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" osv-scanner
+          osv-scanner scan source --lockfile "$LOCKFILE"
+          npx --yes lockfile-lint@4 --path "$LOCKFILE" --type npm --allowed-hosts npm --validate-https
+
+  test:
+    name: test
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    services:
+      postgres:
+        image: ${{ inputs.postgres && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Test-only credentials for the ephemeral service container. The test-DB guard requires a *_test name.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
+      NODE_ENV: test
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/${{ inputs.lockfile }}
+
+      - name: Install
+        run: ${{ inputs.install-command }}
+
+      - name: Test
+        run: ${{ inputs.test-command }}

@@ -1,0 +1,61 @@
+# Groundwork deploy gate. Reusable workflow; put `needs: gate` on your deploy job.
+#
+# Passes only when:
+#   - the tier 2 workflow succeeded for the commit being deployed, and
+#   - the most recent completed tier 3 (weekly) run succeeded and is at most `max-weekly-age-days` old.
+# Slow checks block releases without running on every push.
+name: groundwork-gate
+
+on:
+  workflow_call:
+    inputs:
+      main-workflow:
+        description: File name of your tier 2 caller workflow.
+        type: string
+        default: groundwork-main.yml
+      weekly-workflow:
+        description: File name of your tier 3 caller workflow.
+        type: string
+        default: groundwork-weekly.yml
+      max-weekly-age-days:
+        type: number
+        default: 7
+
+permissions:
+  actions: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check tier 2 and tier 3 results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          MAIN_WORKFLOW: ${{ inputs.main-workflow }}
+          WEEKLY_WORKFLOW: ${{ inputs.weekly-workflow }}
+          MAX_AGE_DAYS: ${{ inputs.max-weekly-age-days }}
+        run: |
+          set -euo pipefail
+          main=$(gh run list --repo "$REPO" --workflow "$MAIN_WORKFLOW" --commit "$SHA" --limit 1 \
+            --json conclusion --jq '.[0].conclusion // "missing"')
+          if [[ "$main" != "success" ]]; then
+            echo "::error::Tier 2 ($MAIN_WORKFLOW) for $SHA is '$main'. Deploy blocked."
+            exit 1
+          fi
+          weekly=$(gh run list --repo "$REPO" --workflow "$WEEKLY_WORKFLOW" --status completed --limit 1 \
+            --json conclusion,updatedAt --jq '.[0] // {} | "\(.conclusion // "missing") \(.updatedAt // "")"')
+          conclusion=${weekly%% *}
+          updated=${weekly#* }
+          if [[ "$conclusion" != "success" ]]; then
+            echo "::error::Latest tier 3 run ($WEEKLY_WORKFLOW) is '$conclusion'. Deploy blocked."
+            exit 1
+          fi
+          age_days=$(( ( $(date -u +%s) - $(date -u -d "$updated" +%s) ) / 86400 ))
+          if (( age_days > MAX_AGE_DAYS )); then
+            echo "::error::Latest green tier 3 run is $age_days days old (limit $MAX_AGE_DAYS). Run it, then deploy."
+            exit 1
+          fi
+          echo "Gate passed: tier 2 green for $SHA; tier 3 green ${age_days}d ago."

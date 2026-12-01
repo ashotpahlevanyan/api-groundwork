@@ -1,0 +1,258 @@
+# Groundwork tier 3: weekly deep checks. Reusable workflow. Skips itself when nothing changed
+# since the last green run (dependency and image rescans still run, because new CVEs appear without code changes).
+#
+#   full-suite: the full test suite including e2e smoke and full mutation testing (your commands).
+#   rescan:     full osv-scanner dependency scan and trivy image rescan.
+#   dast-full:  ZAP API scan against the OpenAPI spec and a full Schemathesis run.
+#   load:       your k6 command; its thresholds fail the run on a p95 or error-rate breach.
+#   report:     on any failure, opens (or comments on) a tracking issue. The deploy gate blocks until green.
+name: groundwork-weekly
+
+on:
+  workflow_call:
+    inputs:
+      groundwork-repository:
+        type: string
+        default: ashotpahlevanyan/api-groundwork
+      groundwork-ref:
+        type: string
+        required: true
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      install-command:
+        type: string
+        default: npm ci
+      full-test-command:
+        type: string
+        default: npm test
+      mutation-command:
+        description: Full mutation run, e.g. "npx stryker run". Empty to skip.
+        type: string
+        default: ""
+      load-command:
+        description: Load test command, e.g. "k6 run load/smoke.js". Empty to skip.
+        type: string
+        default: ""
+      lockfile:
+        type: string
+        default: package-lock.json
+      dockerfile:
+        type: string
+        default: Dockerfile
+      compose-file:
+        type: string
+        default: ""
+      app-url:
+        type: string
+        default: http://localhost:3000
+      openapi-path:
+        type: string
+        default: openapi.yaml
+      force:
+        description: Run even if nothing changed since the last green run.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          FORCE: ${{ inputs.force }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          last=$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [[ "$FORCE" == "true" || "$last" != "$HEAD_SHA" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No commits since the last green weekly run ($last); skipping code checks."
+          fi
+
+  full-suite:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: app_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/app_test
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+      - run: ${{ inputs.install-command }}
+      - name: Full test suite
+        env:
+          COMMAND: ${{ inputs.full-test-command }}
+        run: bash -c "$COMMAND"
+      - name: Full mutation run
+        if: inputs.mutation-command != ''
+        env:
+          COMMAND: ${{ inputs.mutation-command }}
+        run: bash -c "$COMMAND"
+
+  rescan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+      - name: Dependency rescan (osv-scanner)
+        env:
+          LOCKFILE: ${{ inputs.lockfile }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" osv-scanner
+          osv-scanner scan source --lockfile "$LOCKFILE"
+      - name: Image rescan (trivy)
+        if: inputs.dockerfile != ''
+        env:
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" trivy
+          docker build --file "$DOCKERFILE" --tag groundwork-scan:weekly .
+          trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed groundwork-scan:weekly
+
+  dast-full:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true' && inputs.compose-file != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.groundwork-repository }}
+          ref: ${{ inputs.groundwork-ref }}
+          path: .groundwork
+          persist-credentials: false
+      - name: Start the app (sandbox configuration)
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" up --detach --wait --wait-timeout 180
+      - name: ZAP API scan
+        env:
+          SPEC: ${{ inputs.openapi-path }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          source "$TOOLKIT/ci/versions.env"
+          docker run --rm --network host -v "$PWD:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-api-scan.py -t "/zap/wrk/$SPEC" -f openapi -I -J zap-api-report.json
+      - name: Schemathesis (full)
+        env:
+          APP_URL: ${{ inputs.app-url }}
+          SPEC: ${{ inputs.openapi-path }}
+          TOOLKIT: ${{ github.workspace }}/.groundwork/toolkit
+        run: |
+          "$TOOLKIT/ci/install-tool.sh" schemathesis
+          schemathesis run "$SPEC" --url "$APP_URL" --checks all --max-examples 200 --workers 4
+      - name: Stop the app
+        if: always()
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" down --volumes
+
+  load:
+    needs: changes
+    if: needs.changes.outputs.changed == 'true' && inputs.load-command != '' && inputs.compose-file != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the app
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" up --detach --wait --wait-timeout 180
+      - name: Load test (thresholds fail the run)
+        env:
+          COMMAND: ${{ inputs.load-command }}
+          APP_URL: ${{ inputs.app-url }}
+        run: bash -c "$COMMAND"
+      - name: Stop the app
+        if: always()
+        env:
+          COMPOSE_FILE: ${{ inputs.compose-file }}
+        run: docker compose --file "$COMPOSE_FILE" down --volumes
+
+  report:
+    needs: [full-suite, rescan, dast-full, load]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Groundwork weekly checks failing"
+          existing=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // ""')
+          body="The weekly Groundwork run failed: $RUN_URL. Deploys stay blocked by the gate until the next weekly run is green."
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          fi

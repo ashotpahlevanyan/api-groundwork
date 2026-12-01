@@ -1,0 +1,37 @@
+{
+  "name": "groundwork-toolkit",
+  "version": "0.1.0",
+  "description": "Enforcement half of Groundwork: the control catalog, baseline checker and CI building blocks.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "groundwork": "./bin/groundwork.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "catalog",
+    "schemas",
+    "semgrep",
+    "configs"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "bundle": "node scripts/bundle.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "catalog:docs": "node src/entry.ts catalog --format md --out ../plugins/groundwork/skills/audit/references/controls.md",
+    "generate": "npm run catalog:docs && npm run bundle"
+  },
+  "dependencies": {
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

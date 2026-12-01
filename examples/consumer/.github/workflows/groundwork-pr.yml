@@ -1,0 +1,22 @@
+# Tier 1 caller. Replace the SHA with the Groundwork release commit (keep the version comment).
+name: groundwork-pr
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  groundwork:
+    uses: ashotpahlevanyan/api-groundwork/.github/workflows/pr.yml@0000000000000000000000000000000000000000 # v0.1.0
+    with:
+      groundwork-ref: 0000000000000000000000000000000000000000
+      test-command: npm test
+      migrations-glob: "prisma/migrations/**/*.sql"
+      openapi-path: openapi.yaml

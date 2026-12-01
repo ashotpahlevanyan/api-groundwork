@@ -1,0 +1,5 @@
+# Changes to controls, enforcement and pipelines need the maintainer's review.
+*                       @ashotpahlevanyan
+/toolkit/catalog/       @ashotpahlevanyan
+/.github/workflows/     @ashotpahlevanyan
+/plugins/groundwork/hooks/ @ashotpahlevanyan

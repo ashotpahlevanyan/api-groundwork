@@ -1,0 +1,7 @@
+# Rollout flags only; each lives at most 30 days.
+flags:
+  - name: new-checkout
+    owner: Jane Doe
+    purpose: Gradual rollout of the new checkout flow.
+    created: "2026-11-20"
+    expires: "2026-12-15"

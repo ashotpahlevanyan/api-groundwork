@@ -1,0 +1,41 @@
+# Groundwork Semgrep pack for GitHub Actions workflows.
+# Tests: github-actions.test.yml (run with `semgrep --test`).
+
+rules:
+  - id: groundwork-gha-unpinned-action
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Action "$USES" is not pinned to a full commit SHA. Tags and branches can be moved to malicious code.
+      Pin it as owner/repo@<40-char-sha> # vX.Y.Z and let Renovate update it. (Groundwork SUP-02)
+    metadata:
+      control: SUP-02
+      cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
+    patterns:
+      - pattern: 'uses: $USES'
+      - metavariable-regex:
+          metavariable: $USES
+          regex: ^(?!\./)(?!docker://)(?!.*@[0-9a-f]{40}$).+$
+
+  - id: groundwork-gha-job-without-timeout
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Job "$JOB" has no timeout-minutes. A hung job bills for up to 6 hours. Set a timeout
+      (static checks 10, tests 15, scheduled jobs 30). (Groundwork CI-01)
+    metadata:
+      control: CI-01
+    patterns:
+      - pattern-inside: |
+          jobs:
+            ...
+      - pattern: |
+          $JOB:
+            ...
+            runs-on: $RUNNER
+            ...
+      - pattern-not: |
+          $JOB:
+            ...
+            timeout-minutes: $T
+            ...

@@ -1,0 +1,89 @@
+# CI for the Groundwork repository itself. It holds itself to the same rules it ships:
+# SHA-pinned actions, job timeouts, cancellation of superseded runs, few fat jobs.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  toolkit:
+    name: toolkit + plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: toolkit/package-lock.json
+
+      - name: Toolkit typecheck, tests (includes catalog-to-docs drift check), build
+        working-directory: toolkit
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Generated files are up to date (controls.md, bundled CLI, plugin catalog copy)
+        working-directory: toolkit
+        run: |
+          npm run -s generate
+          git diff --exit-code -- ../plugins/groundwork
+
+      - name: Example project passes the baseline check
+        run: node plugins/groundwork/bin/groundwork.mjs check --root examples/consumer --today 2026-12-01 --summary
+
+      - name: Plugin hook tests
+        run: node --test "plugins/groundwork/hooks/test/*.test.mjs"
+
+      - name: Validate plugin and marketplace manifests
+        run: |
+          npx --yes @anthropic-ai/claude-code@2 plugin validate . --strict
+          npx --yes @anthropic-ai/claude-code@2 plugin validate plugins/groundwork --strict
+
+  rules:
+    name: rules + workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned scanners
+        run: |
+          toolkit/ci/install-tool.sh semgrep
+          toolkit/ci/install-tool.sh gitleaks
+
+      - name: Semgrep rule tests
+        run: semgrep --test --metrics=off toolkit/semgrep/rules
+
+      - name: Dogfood the Actions rules on this repository's workflows
+        run: semgrep scan --config toolkit/semgrep/rules/github-actions.yaml --error --metrics=off .github/workflows examples
+
+      - name: Secret scan (full history)
+        run: gitleaks git --redact --no-banner .
+
+      - name: actionlint (runs shellcheck on inline scripts)
+        run: |
+          toolkit/ci/install-tool.sh actionlint
+          actionlint -color
+
+      - name: shellcheck
+        run: shellcheck -x toolkit/ci/*.sh scripts/*.sh

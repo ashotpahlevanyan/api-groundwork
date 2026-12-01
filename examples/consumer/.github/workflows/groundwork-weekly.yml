@@ -1,0 +1,29 @@
+# Tier 3 caller: weekly, skipped automatically when nothing changed.
+name: groundwork-weekly
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  groundwork:
+    uses: ashotpahlevanyan/api-groundwork/.github/workflows/weekly.yml@0000000000000000000000000000000000000000 # v0.1.0
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    with:
+      groundwork-ref: 0000000000000000000000000000000000000000
+      full-test-command: npm run test:all
+      mutation-command: npx stryker run
+      load-command: npx --yes k6 run load/smoke.js
+      compose-file: compose.ci.yml
+      force: ${{ inputs.force == true }}
