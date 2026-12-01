@@ -19,12 +19,12 @@ It has two halves that check each other:
 | | What it does | Why it's separate |
 |---|---|---|
 | **Claude Code plugin** (`plugins/groundwork`) | Skills that scope the product, audit against the baseline, fix findings test-first, consolidate tests and extract a starter template. Guard hooks block destructive DB commands, scanner suppressions and AI-approved risk exceptions. An independent verifier agent re-checks the work. | Scoping, design and fixing need judgement. |
-| **Toolkit** (`toolkit/`) | A 78-control catalog, a `groundwork` CLI that turns `security/baseline.yaml` into PASS/BLOCKED, a tested Semgrep rule pack, pinned and checksum-verified scanners, and reusable, budget-capped GitHub Actions workflows. | Checks that can be automated shouldn't depend on an AI remembering them. CI can't be talked out of a failing control. |
+| **Toolkit** (`toolkit/`) | A 79-control catalog, a `groundwork` CLI that turns `security/baseline.yaml` into PASS/BLOCKED, a tested Semgrep rule pack, pinned and checksum-verified scanners, and reusable, budget-capped GitHub Actions workflows. | Checks that can be automated shouldn't depend on an AI remembering them. CI can't be talked out of a failing control. |
 
 ```mermaid
 flowchart LR
   A[AI-built API] --> S["/groundwork:scope<br/>cut to the business core,<br/>10-sentence flow, decisions"]
-  S --> AU["/groundwork:audit<br/>78 controls, fix test-first,<br/>fewer stronger tests"]
+  S --> AU["/groundwork:audit<br/>79 controls, fix test-first,<br/>fewer stronger tests"]
   AU --> V[verifier agent<br/>independent re-check]
   V --> T["/groundwork:template<br/>Copier starter for<br/>the next project"]
   AU -. writes .-> B[(security/baseline.yaml)]
@@ -44,7 +44,7 @@ flowchart LR
 
 ## What the baseline covers
 
-78 controls (16 Critical, 51 High, 11 Medium) across:
+79 controls (16 Critical, 52 High, 11 Medium) across:
 
 - **Inventory and configuration**
 - **Authentication:** password hashing parameters, JWT pinning, sessions, token lifecycles
@@ -121,7 +121,7 @@ plugins/groundwork/                 the Claude Code plugin
   bin/groundwork(.mjs)              bundled CLI, zero dependencies (generated)
   catalog/, semgrep/                copies shipped with the plugin (generated)
 toolkit/                            source of truth for enforcement
-  catalog/controls.yaml             the 78 controls
+  catalog/controls.yaml             the 79 controls
   src/, test/                       CLI (TypeScript, strict) and tests
   semgrep/rules/                    rule pack plus annotated test cases
   ci/                               pinned versions and checksum-verifying installer

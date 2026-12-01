@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Groundwork step 2. Audit and harden an API and its database against the 78-control Groundwork baseline (security, database, reliability, CI cost), fix findings test-first, consolidate the test suite into fewer stronger tests, and wire budget-capped CI gates. Use when asked to audit, harden, secure, review test quality, reduce test count or speed up CI for an API.
+description: Groundwork step 2. Audit and harden an API and its database against the 79-control Groundwork baseline (security, database, reliability, CI cost), fix findings test-first, consolidate the test suite into fewer stronger tests, and wire budget-capped CI gates. Use when asked to audit, harden, secure, review test quality, reduce test count or speed up CI for an API.
 ---
 
 # Groundwork: audit and harden (step 2 of 3)
@@ -42,7 +42,7 @@ Before running anything, read `references/safety.md`.
 - Record baselines in `audit/baseline.md`: tests by layer, runtime, the 20 slowest tests, flaky tests (3 runs), branch coverage, mutation score on security modules, scanner results, p50/p95 latency, and CI minutes per PR and per month.
 
 **1. Baseline.**
-- Run `groundwork init --project <name> --contexts <tags>` (contexts: nextjs, express-fastify, graphql, multi-tenant, uploads, webhooks, cookies, jwt, api-keys, container, decisions). If `security/baseline.yaml` already exists, skip init.
+- Run `groundwork init --project <name> --contexts <tags>` (contexts: nextjs, express-fastify, graphql, multi-tenant, uploads, webhooks, cookies, jwt, api-keys, oauth, container, decisions). If `security/baseline.yaml` already exists, skip init.
 - Work through `references/controls.md` area by area. For each control, find or write its verifier, set the status, and record findings in `audit/findings.md`: `ID | control | severity | location | problem | fix | verifier | status`.
 - Run `groundwork check` after each area.
 - **STOP:** show the user the `groundwork check` output and the ranked findings. Critical and High items are fixed by default; the user decides Medium and Low.
