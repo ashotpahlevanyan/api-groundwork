@@ -179,6 +179,15 @@ describe("check: exceptions", () => {
     return check(project.root);
   }
 
+  // decision: GW-EXC-01
+  it("blocks AI approvers written as one word or with separators, and placeholder approvers", () => {
+    for (const approver of ["ClaudeAI", "Claude_Code", "ChatGPT", "gemini-cli", "OpenAI", "Anthropic", "TBD", "n/a", "-", "?"]) {
+      const result = withException({ ...valid, approver });
+      assert.ok(result.findings.some((f) => f.code === "exception-invalid"), approver);
+    }
+    assert.deepEqual(withException({ ...valid, approver: "Aiden Brooks" }).findings, [], "names that merely contain 'ai' are people");
+  });
+
   it("accepts a valid, human-approved, unexpired exception", () => {
     assert.deepEqual(withException(valid).findings, []);
   });
@@ -251,13 +260,84 @@ describe("check: feature flags", () => {
 
 describe("check: project controls", () => {
   it("accepts a complete X- control", () => {
-    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:billing", severity: "H", verify_type: "test", requirement: "Invoices are immutable once issued." }]);
+    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:headers", severity: "H", verify_type: "test", requirement: "Invoices are immutable once issued." }]);
     assert.deepEqual(check(project.root).findings, []);
   });
 
   // decision: GW-X-01
   it("blocks an incomplete X- control", () => {
-    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:billing" }]);
+    const project = passingProject([{ id: "X-BILL-01", status: "PASS", verifier: "ci:headers" }]);
     assert.deepEqual(codes(check(project.root), "error"), ["incomplete-project-control"]);
+  });
+});
+
+// Findings from the independent verification pass (2026-12-01). Each test failed before its fix.
+describe("check: hardening from the verification pass", () => {
+  // decision: GW-PASS-01
+  it("rejects a bare #fragment or a directory as a verifier", () => {
+    for (const verifier of ["#", "tests", "tests/"]) {
+      const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier }]);
+      assert.deepEqual(codes(check(project.root), "error"), ["verifier-not-found"], verifier);
+    }
+  });
+
+  // decision: GW-PASS-01
+  it("resolves ci: verifiers against the project's workflows", () => {
+    const project = passingProject();
+    project.write(".github/workflows/ci.yml", { on: "push", jobs: { test: { "runs-on": "ubuntu-latest", steps: [] } } });
+    project.write(".github/workflows/groundwork-pr.yml", { on: "pull_request", jobs: { groundwork: { uses: "org/groundwork/.github/workflows/pr.yml@abc" } } });
+    const verdict = (verifier: string) => {
+      project.write("security/baseline.yaml", passingBaseline([{ id: "AUTHZ-01", status: "PASS", verifier }]));
+      return codes(check(project.root), "error");
+    };
+    assert.deepEqual(verdict("ci:ci"), []);
+    assert.deepEqual(verdict("ci:ci/test"), []);
+    assert.deepEqual(verdict("ci:groundwork-pr/test"), [], "jobs of a called reusable workflow can't be listed, so the caller is enough");
+    assert.deepEqual(verdict("ci:ci/deploy"), ["verifier-not-found"]);
+    assert.deepEqual(verdict("ci:nightly"), ["verifier-not-found"]);
+  });
+
+  // decision: GW-PASS-01
+  it("resolves semgrep: verifiers against the shipped rule pack and the project's rules", () => {
+    const project = passingProject();
+    project.write("tools/semgrep/local.yaml", { rules: [{ id: "acme-no-eval", languages: ["ts"], message: "m", severity: "ERROR", pattern: "eval(...)" }] });
+    const verdict = (verifier: string) => {
+      project.write("security/baseline.yaml", passingBaseline([{ id: "AUTHZ-01", status: "PASS", verifier }]));
+      return codes(check(project.root), "error");
+    };
+    assert.deepEqual(verdict("semgrep:groundwork-prisma-raw-unsafe"), []);
+    assert.deepEqual(verdict("semgrep:acme-no-eval"), []);
+    assert.deepEqual(verdict("semgrep:does-not-exist"), ["verifier-not-found"]);
+  });
+
+  // decision: GW-PASS-01
+  it("rejects verifier references nothing can check", () => {
+    for (const verifier of ["scan:zap", "job:nightly", "https://ci.example.com/run/1"]) {
+      const project = passingProject([{ id: "AUTHZ-01", status: "PASS", verifier }]);
+      assert.deepEqual(codes(check(project.root), "error"), ["verifier-unverifiable"], verifier);
+    }
+  });
+
+  // decision: GW-EVID-01
+  it("rejects a max_evidence_age_days that is not a whole number of days from 1 to 365", () => {
+    for (const value of [Number.NaN, 0, -5, 30.5, "90"]) {
+      const project = passingProject();
+      project.write("security/baseline.yaml", { ...passingBaseline(), max_evidence_age_days: value });
+      assert.ok(codes(check(project.root), "error").includes("evidence-age-invalid"), String(value));
+    }
+  });
+
+  // decision: GW-FLAG-01
+  it("blocks a flag created in the future, which would push its 30-day limit back", () => {
+    const project = passingProject();
+    project.write("security/flags.yaml", { flags: [{ name: "later", owner: "Jane", created: "2028-01-01", expires: "2028-01-31" }] });
+    assert.deepEqual(codes(check(project.root), "error"), ["flag-dates"]);
+  });
+
+  // decision: GW-NA-01
+  it("rejects contexts the catalog doesn't know, so a typo can't turn controls into free NAs", () => {
+    const project = passingProject();
+    project.write("security/baseline.yaml", { ...passingBaseline(), contexts: ["next-js"] });
+    assert.deepEqual(codes(check(project.root), "error"), ["unknown-context"]);
   });
 });

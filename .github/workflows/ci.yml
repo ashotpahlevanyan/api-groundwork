@@ -46,9 +46,6 @@ jobs:
           npm run -s generate
           git diff --exit-code -- ../plugins/groundwork
 
-      - name: This repository passes its own baseline check
-        run: node plugins/groundwork/bin/groundwork.mjs check --summary
-
       - name: Example project passes the baseline check
         run: node plugins/groundwork/bin/groundwork.mjs check --root examples/consumer --today 2026-12-01 --summary
 
@@ -59,6 +56,9 @@ jobs:
         run: |
           npx --yes @anthropic-ai/claude-code@2 plugin validate . --strict
           npx --yes @anthropic-ai/claude-code@2 plugin validate plugins/groundwork --strict
+
+      - name: This repository passes its own baseline check (last, so the steps above always report)
+        run: node plugins/groundwork/bin/groundwork.mjs check --summary
 
   rules:
     name: rules + workflows

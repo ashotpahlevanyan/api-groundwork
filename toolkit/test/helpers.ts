@@ -54,5 +54,6 @@ export function passingProject(overrides: Record<string, unknown>[] = []): Proje
     "security/baseline.yaml": passingBaseline(overrides),
     "tests/authz.test.ts": "// verifier\n",
     "docs/restore-2026-06.md": "Restore drill notes\n",
+    ".github/workflows/headers.yml": { on: "pull_request", jobs: { headers: { "runs-on": "ubuntu-latest", steps: [] } } },
   });
 }

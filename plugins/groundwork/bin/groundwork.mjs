@@ -7373,8 +7373,9 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/check.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { isAbsolute, join as join2, normalize } from "node:path";
+import { existsSync as existsSync2, readdirSync, statSync } from "node:fs";
+import { dirname as dirname2, isAbsolute, join as join2, normalize } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/dates.ts
 var ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -7434,8 +7435,6 @@ function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function defaultCatalogPath() {
-  const override = process.env["GROUNDWORK_CATALOG"];
-  if (override) return override;
   const here = dirname(fileURLToPath(import.meta.url));
   return join(here, "..", "catalog", "controls.yaml");
 }
@@ -7470,8 +7469,10 @@ function loadCatalog(path = defaultCatalogPath()) {
 var MAX_EXCEPTION_DAYS = 90;
 var MAX_FLAG_DAYS = 30;
 var DEFAULT_EVIDENCE_AGE_DAYS = 180;
-var NON_HUMAN_APPROVER = /\b(claude|gpt|copilot|ai|assistant|agent|bot|llm|automation)\b/i;
-var EXTERNAL_VERIFIER = /^(ci|semgrep|scan|job|https?):/i;
+var NON_HUMAN_APPROVER = /claude|anthropic|chatgpt|gpt|openai|copilot|gemini|llm|assistant|agent|automation|dependabot|renovate|github-actions|(^|[^a-z])(ai|bot)([^a-z]|$)/i;
+var PLACEHOLDER_APPROVER = /^(tbd|tba|todo|n\/?a|none|nobody|unknown|pending|[\W_]*)$/i;
+var SHIPPED_SEMGREP_DIRS = ["../semgrep/rules", "../semgrep"].map((p) => join2(dirname2(fileURLToPath2(import.meta.url)), p));
+var PROJECT_SEMGREP_DIRS = [".semgrep", "semgrep", "tools/semgrep"];
 function isBlockingSeverity(severity) {
   return severity === "C" || severity === "H";
 }
@@ -7489,9 +7490,20 @@ function runCheck(options) {
   }
   const project = typeof raw["project"] === "string" ? raw["project"] : "(unnamed project)";
   const contexts = Array.isArray(raw["contexts"]) ? raw["contexts"].filter((c) => typeof c === "string") : [];
-  const maxEvidenceAge = typeof raw["max_evidence_age_days"] === "number" ? raw["max_evidence_age_days"] : DEFAULT_EVIDENCE_AGE_DAYS;
-  if (maxEvidenceAge > 365) {
-    error("evidence-age-too-long", `max_evidence_age_days is ${maxEvidenceAge}; it may not exceed 365.`);
+  const ageSetting = raw["max_evidence_age_days"];
+  let maxEvidenceAge = DEFAULT_EVIDENCE_AGE_DAYS;
+  if (typeof ageSetting === "number" && Number.isInteger(ageSetting) && ageSetting > 365) {
+    error("evidence-age-too-long", `max_evidence_age_days is ${ageSetting}; it may not exceed 365.`);
+  } else if (typeof ageSetting === "number" && Number.isInteger(ageSetting) && ageSetting >= 1) {
+    maxEvidenceAge = ageSetting;
+  } else if (ageSetting !== void 0) {
+    error("evidence-age-invalid", `max_evidence_age_days must be a whole number of days from 1 to 365; got ${String(ageSetting)}.`);
+  }
+  const knownContexts = new Set(options.catalog.controls.map((c) => c.applies).filter((a) => a !== "always"));
+  for (const context of contexts) {
+    if (!knownContexts.has(context)) {
+      error("unknown-context", `Context "${context}" is not used by any catalog control. Known: ${[...knownContexts].sort().join(", ")}.`);
+    }
   }
   const catalogById = new Map(options.catalog.controls.map((c) => [c.id, c]));
   const exceptions = loadExceptions(exceptionsPath, findings);
@@ -7646,19 +7658,66 @@ function checkPass(entry, control, options, maxEvidenceAge, failBySeverity, erro
     return;
   }
   if (!entry.verifier || entry.verifier.trim() === "") {
-    failBySeverity(control.severity, "missing-verifier", "PASS requires a verifier (test path, ci:<job> or semgrep:<rule>).", id);
+    failBySeverity(control.severity, "missing-verifier", "PASS requires a verifier (test path, ci:<workflow>[/<job>] or semgrep:<rule-id>).", id);
     return;
   }
   const verifier = entry.verifier.trim();
-  if (EXTERNAL_VERIFIER.test(verifier)) return;
+  const notFound = (why) => failBySeverity(control.severity, "verifier-not-found", `Verifier ${verifier}: ${why}`, id);
+  if (/^ci:/i.test(verifier)) {
+    const problem = resolveWorkflow(options.root, verifier.slice(3));
+    if (problem) notFound(problem);
+    return;
+  }
+  if (/^semgrep:/i.test(verifier)) {
+    const rule = verifier.slice(8);
+    if (!semgrepRuleIds(options.root).has(rule)) notFound(`no Semgrep rule with id "${rule}" in the shipped pack or in ${PROJECT_SEMGREP_DIRS.join(", ")}.`);
+    return;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(verifier)) {
+    failBySeverity(control.severity, "verifier-unverifiable", `Verifier ${verifier} can't be checked. Use a test path inside the repository, ci:<workflow>[/<job>] or semgrep:<rule-id>.`, id);
+    return;
+  }
   if (isAbsolute(verifier) || normalize(verifier).startsWith("..")) {
     error("verifier-outside-repo", `Verifier ${verifier} must be a path inside the repository.`, id);
     return;
   }
-  const filePath = verifier.split("#")[0] ?? verifier;
-  if (!existsSync2(join2(options.root, filePath))) {
-    failBySeverity(control.severity, "verifier-not-found", `Verifier ${filePath} does not exist.`, id);
+  const filePath = verifier.split("#")[0] ?? "";
+  if (!isFile(join2(options.root, filePath))) notFound("no such file in the repository.");
+}
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
   }
+}
+function resolveWorkflow(root, reference) {
+  const [name = "", job] = reference.split("/", 2);
+  if (!/^[\w.-]+$/.test(name) || name.startsWith(".")) return "expected ci:<workflow>[/<job>] with a workflow file name.";
+  const file = [".yml", ".yaml"].map((ext) => join2(root, ".github", "workflows", name + ext)).find(isFile);
+  if (!file) return `.github/workflows/${name}.yml does not exist.`;
+  const workflow = readYaml(file);
+  const jobs = isRecord(workflow) && isRecord(workflow["jobs"]) ? workflow["jobs"] : {};
+  if (job === void 0 || job in jobs) return void 0;
+  const callsReusable = Object.values(jobs).some((j) => isRecord(j) && typeof j["uses"] === "string");
+  return callsReusable ? void 0 : `workflow ${name} has no job "${job}".`;
+}
+var ruleIdCache = /* @__PURE__ */ new Map();
+function semgrepRuleIds(root) {
+  const cached = ruleIdCache.get(root);
+  if (cached) return cached;
+  const ids = /* @__PURE__ */ new Set();
+  for (const dir of [...SHIPPED_SEMGREP_DIRS, ...PROJECT_SEMGREP_DIRS.map((d) => join2(root, d))]) {
+    if (!existsSync2(dir) || !statSync(dir).isDirectory()) continue;
+    for (const name of readdirSync(dir)) {
+      if (!/\.ya?ml$/.test(name) || /\.test\.ya?ml$/.test(name)) continue;
+      const parsed = readOptionalYaml(join2(dir, name));
+      const rules = isRecord(parsed) && Array.isArray(parsed["rules"]) ? parsed["rules"] : [];
+      for (const rule of rules) if (isRecord(rule) && typeof rule["id"] === "string") ids.add(rule["id"]);
+    }
+  }
+  ruleIdCache.set(root, ids);
+  return ids;
 }
 function checkNotApplicable(entry, control, contexts, error, warn) {
   const id = control.id;
@@ -7693,6 +7752,8 @@ function validateException(entry, today) {
   }
   if (typeof entry.approver === "string" && NON_HUMAN_APPROVER.test(entry.approver)) {
     problems.push(`Exception approver "${entry.approver}" is not a person. Exceptions must be approved by a human owner.`);
+  } else if (typeof entry.approver === "string" && entry.approver.trim() !== "" && PLACEHOLDER_APPROVER.test(entry.approver.trim())) {
+    problems.push(`Exception approver "${entry.approver}" is a placeholder. Name the person who accepts the risk.`);
   }
   const created = parseDate(entry.created);
   const expires = parseDate(entry.expires);
@@ -7747,6 +7808,9 @@ function checkFlags(path, today, findings) {
       findings.push({ level: "error", code: "flag-dates", message: `${where} needs created and expires (YYYY-MM-DD).` });
       return;
     }
+    if (daysBetween(created, today) < 0) {
+      findings.push({ level: "error", code: "flag-dates", message: `${where} has a created date in the future, which would extend its ${MAX_FLAG_DAYS}-day limit.` });
+    }
     const span = daysBetween(created, expires);
     if (span > MAX_FLAG_DAYS) {
       findings.push({ level: "error", code: "flag-too-long", message: `${where} lives ${span} days; the maximum is ${MAX_FLAG_DAYS}. Make it permanent code or delete it.` });
@@ -7793,7 +7857,7 @@ function buildBaseline(catalog2, project, contexts) {
   doc.commentBefore = [
     " Groundwork baseline: one entry per catalog control.",
     " status: PASS | FAIL | NA | EXCEPTION. Severity comes from the catalog and can't be overridden here.",
-    " PASS needs a verifier (test path, ci:<job>, semgrep:<rule>) or, for evidence controls, evidence + evidence_date.",
+    " PASS needs a verifier (test file, ci:<workflow>[/<job>], semgrep:<rule-id>) or, for evidence controls, evidence + evidence_date.",
     " NA on an applicable control needs a checkable justification. EXCEPTION needs a human-approved entry in exceptions.yaml.",
     " Run `groundwork check` locally; CI runs it on every PR."
   ].join("\n");
@@ -7821,23 +7885,25 @@ var FLAGS_TEMPLATE = `# Feature flags are for rollout only. Each lives at most 3
 flags: []
 `;
 function runInit(catalog2, options) {
-  const unknown = options.contexts.filter((c) => !KNOWN_CONTEXTS.includes(c));
+  const known = [...new Set(catalog2.controls.map((c) => c.applies).filter((a) => a !== "always"))].sort();
+  const unknown = options.contexts.filter((c) => !known.includes(c));
   if (unknown.length > 0) {
-    throw new ConfigError(`Unknown context(s): ${unknown.join(", ")}. Known: ${KNOWN_CONTEXTS.join(", ")}.`);
+    throw new ConfigError(`Unknown context(s): ${unknown.join(", ")}. Known: ${known.join(", ")}.`);
   }
   const dir = join3(options.root, "security");
-  const files = [
-    [join3(dir, "baseline.yaml"), buildBaseline(catalog2, options.project, options.contexts)],
-    [join3(dir, "exceptions.yaml"), EXCEPTIONS_TEMPLATE],
-    [join3(dir, "flags.yaml"), FLAGS_TEMPLATE]
-  ];
-  const existing = files.filter(([path]) => existsSync3(path)).map(([path]) => path);
-  if (existing.length > 0 && !options.force) {
-    throw new ConfigError(`Refusing to overwrite ${existing.join(", ")}. Pass --force to replace them.`);
+  const baseline = join3(dir, "baseline.yaml");
+  if (existsSync3(baseline) && !options.force) {
+    throw new ConfigError(`Refusing to overwrite ${baseline}. Pass --force to replace it.`);
   }
   mkdirSync(dir, { recursive: true });
-  for (const [path, content] of files) writeFileSync(path, content);
-  return files.map(([path]) => path);
+  writeFileSync(baseline, buildBaseline(catalog2, options.project, options.contexts));
+  const written = [baseline];
+  for (const [path, content] of [[join3(dir, "exceptions.yaml"), EXCEPTIONS_TEMPLATE], [join3(dir, "flags.yaml"), FLAGS_TEMPLATE]]) {
+    if (existsSync3(path)) continue;
+    writeFileSync(path, content);
+    written.push(path);
+  }
+  return written;
 }
 
 // src/render.ts

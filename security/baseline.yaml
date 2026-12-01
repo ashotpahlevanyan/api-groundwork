@@ -1,6 +1,6 @@
 # Groundwork baseline: one entry per catalog control.
 # status: PASS | FAIL | NA | EXCEPTION. Severity comes from the catalog and can't be overridden here.
-# PASS needs a verifier (test path, ci:<job>, semgrep:<rule>) or, for evidence controls, evidence + evidence_date.
+# PASS needs a verifier (test file, ci:<workflow>[/<job>], semgrep:<rule-id>) or, for evidence controls, evidence + evidence_date.
 # NA on an applicable control needs a checkable justification. EXCEPTION needs a human-approved entry in exceptions.yaml.
 # Run `groundwork check` locally; CI runs it on every PR.
 # This is Groundwork's own baseline: the toolkit held to the rules it ships.
@@ -233,11 +233,11 @@ controls:
   - id: DEC-02
     status: PASS
     evidence: docs/service-facts.md
-    evidence_date: 2026-12-02
+    evidence_date: 2026-12-01
   - id: IR-01
     status: PASS
     evidence: docs/incident-response.md
-    evidence_date: 2026-12-02
+    evidence_date: 2026-12-01
   - id: CI-01
     status: PASS
     verifier: ci:ci/rules

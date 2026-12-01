@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
 import { main } from "../src/cli.ts";
+import { KNOWN_CONTEXTS } from "../src/init.ts";
 import { loadCatalog } from "../src/load.ts";
 import { renderCatalogMarkdown } from "../src/render.ts";
 import { makeProject } from "./helpers.ts";
@@ -88,6 +89,27 @@ describe("cli", () => {
     assert.equal((await run(["init", "--project", "a", "--root", project.root])).code, 2);
     assert.equal((await run(["init", "--project", "a", "--root", project.root, "--force"])).code, 0);
     assert.equal((await run(["init", "--project", "a", "--contexts", "mainframe", "--root", project.root, "--force"])).code, 2);
+  });
+
+  // decision: GW-INIT-01
+  it("init --force replaces only the baseline and keeps approved exceptions and flags", async () => {
+    const project = makeProject();
+    assert.equal((await run(["init", "--project", "a", "--root", project.root])).code, 0);
+    project.write("security/exceptions.yaml", "exceptions:\n  - control: AUTHZ-01\n    approver: Priya Raman\n");
+    project.write("security/flags.yaml", "flags:\n  - name: flag-zeta\n");
+    assert.equal((await run(["init", "--project", "a", "--root", project.root, "--force"])).code, 0);
+    assert.match(readFileSync(join(project.root, "security/exceptions.yaml"), "utf8"), /Priya Raman/);
+    assert.match(readFileSync(join(project.root, "security/flags.yaml"), "utf8"), /flag-zeta/);
+  });
+
+  it("init accepts the contexts of a custom catalog, and the help text lists the bundled catalog's contexts", async () => {
+    const bundled = [...new Set(loadCatalog().controls.map((c) => c.applies).filter((a) => a !== "always"))].sort();
+    assert.deepEqual([...KNOWN_CONTEXTS].sort(), bundled);
+    const project = makeProject({
+      "custom.yaml": { version: 1, controls: [{ id: "AI-01", severity: "C", area: "ai", applies: "llm", verify_type: "test", requirement: "r", verification: "v" }] },
+    });
+    const init = await run(["init", "--project", "a", "--contexts", "llm", "--catalog", join(project.root, "custom.yaml"), "--root", project.root]);
+    assert.equal(init.code, 0, init.stderr);
   });
 
   it("check emits valid JSON and Markdown", async () => {
