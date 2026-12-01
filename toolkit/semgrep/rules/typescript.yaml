@@ -32,12 +32,27 @@ rules:
           - pattern: $DB.$METHOD(`...${$E}...`, ...)
           - pattern: $DB.$METHOD("..." + $E, ...)
           - pattern: $DB.$METHOD($E + "...", ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      const $Q = `...${$E}...`;
+                      ...
+                  - pattern-inside: |
+                      let $Q = `...${$E}...`;
+                      ...
+                  - pattern-inside: |
+                      const $Q = "..." + $E;
+                      ...
+                  - pattern-inside: |
+                      let $Q = "..." + $E;
+                      ...
+              - pattern: $DB.$METHOD($Q, ...)
       - metavariable-regex:
           metavariable: $METHOD
           regex: ^(query|execute|unsafe|exec|prepare|run|all|get)$
       - metavariable-regex:
           metavariable: $DB
-          regex: (?i)^(db|pool|client|conn|connection|pg|sql|database|tx|trx|knex|sequelize|mysql|sqlite)$
+          regex: (?i)^(.*\.)?(db|pool|client|conn|connection|pg|sql|database|datasource|tx|trx|knex|sequelize|mysql|sqlite|queryrunner|manager|em)$
 
   - id: groundwork-knex-raw-interpolation
     languages: [typescript, javascript]
@@ -78,7 +93,7 @@ rules:
           regex: ^(where|orderBy|include|select|having|cursor)$
       - metavariable-regex:
           metavariable: $REQ
-          regex: (?i)^(req|request)$
+          regex: (?i)^(req|request|ctx|context)$
       - metavariable-regex:
           metavariable: $SRC
           regex: ^(body|query|params)$
@@ -101,7 +116,7 @@ rules:
               - pattern: $REQ.query
           - metavariable-regex:
               metavariable: $REQ
-              regex: (?i)^(req|request)$
+              regex: (?i)^(req|request|ctx|context)$
       - pattern: await $REQ.json()
     pattern-sanitizers:
       - pattern: $SCHEMA.parse(...)
@@ -138,8 +153,32 @@ rules:
           - metavariable-regex:
               metavariable: $EXEC
               regex: ^(exec|execSync)$
-      - pattern: '$CP.spawn($CMD, $ARGS, {..., shell: true, ...})'
-      - pattern: 'spawn($CMD, $ARGS, {..., shell: true, ...})'
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  const $C = `...${$E}...`;
+                  ...
+              - pattern-inside: |
+                  let $C = `...${$E}...`;
+                  ...
+              - pattern-inside: |
+                  const $C = "..." + $E;
+                  ...
+          - pattern-either:
+              - pattern: $CP.$EXEC($C, ...)
+              - pattern: $EXEC($C, ...)
+          - metavariable-regex:
+              metavariable: $EXEC
+              regex: ^(exec|execSync)$
+      - patterns:
+          - pattern-either:
+              - pattern: '$CP.$SPAWN($CMD, $ARGS, {..., shell: true, ...})'
+              - pattern: '$SPAWN($CMD, $ARGS, {..., shell: true, ...})'
+              - pattern: '$CP.$SPAWN($CMD, {..., shell: true, ...})'
+              - pattern: '$SPAWN($CMD, {..., shell: true, ...})'
+          - metavariable-regex:
+              metavariable: $SPAWN
+              regex: ^(spawn|spawnSync|execFile|execFileSync)$
 
   # INP-05: path traversal
   - id: groundwork-path-traversal-user-input
@@ -160,8 +199,12 @@ rules:
               - pattern: $REQ.params
           - metavariable-regex:
               metavariable: $REQ
-              regex: (?i)^(req|request)$
+              regex: (?i)^(req|request|ctx|context)$
       - pattern: $REQ.nextUrl.searchParams.get(...)
+      - pattern: $URL.searchParams.get(...)
+      - pattern: $CTX.request.body
+      - pattern: $CTX.request.query
+      - pattern: await $REQ.formData()
     pattern-sanitizers:
       - pattern: path.basename(...)
       - patterns:
@@ -201,8 +244,12 @@ rules:
               - pattern: $REQ.params
           - metavariable-regex:
               metavariable: $REQ
-              regex: (?i)^(req|request)$
+              regex: (?i)^(req|request|ctx|context)$
       - pattern: $REQ.nextUrl.searchParams.get(...)
+      - pattern: $URL.searchParams.get(...)
+      - pattern: $CTX.request.body
+      - pattern: $CTX.request.query
+      - pattern: await $REQ.formData()
     pattern-sanitizers:
       - patterns:
           - pattern: $F(...)
@@ -235,8 +282,12 @@ rules:
               - pattern: $REQ.params
           - metavariable-regex:
               metavariable: $REQ
-              regex: (?i)^(req|request)$
+              regex: (?i)^(req|request|ctx|context)$
       - pattern: $REQ.nextUrl.searchParams.get(...)
+      - pattern: $URL.searchParams.get(...)
+      - pattern: $CTX.request.body
+      - pattern: $CTX.request.query
+      - pattern: await $REQ.formData()
       - pattern: await $REQ.json()
     pattern-sanitizers:
       - patterns:
@@ -293,8 +344,12 @@ rules:
               - pattern: $REQ.params
           - metavariable-regex:
               metavariable: $REQ
-              regex: (?i)^(req|request)$
+              regex: (?i)^(req|request|ctx|context)$
       - pattern: $REQ.nextUrl.searchParams.get(...)
+      - pattern: $URL.searchParams.get(...)
+      - pattern: $CTX.request.body
+      - pattern: $CTX.request.query
+      - pattern: await $REQ.formData()
     pattern-sanitizers:
       - patterns:
           - pattern: $F(...)
@@ -308,6 +363,7 @@ rules:
               - pattern: $RES.redirect($CODE, $URL)
               - pattern: redirect($URL, ...)
               - pattern: NextResponse.redirect($URL, ...)
+              - pattern: Response.redirect($URL, ...)
               - pattern: $RES.setHeader("Location", $URL)
               - pattern: $RES.header("Location", $URL)
           - focus-metavariable: $URL
@@ -343,6 +399,8 @@ rules:
       - pattern-either:
           - pattern: $JWT.verify($TOKEN, $KEY)
           - pattern: $JWT.verify($TOKEN, $KEY, {...}, ...)
+          - pattern: $JWT.verify($TOKEN, $KEY, function (...) { ... })
+          - pattern: $JWT.verify($TOKEN, $KEY, (...) => $BODY)
       - pattern-not: '$JWT.verify($TOKEN, $KEY, {..., algorithms: $ALGS, ...}, ...)'
       - metavariable-regex:
           metavariable: $JWT
