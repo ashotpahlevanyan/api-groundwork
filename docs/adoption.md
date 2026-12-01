@@ -21,7 +21,7 @@ Answer the short interview, then approve the classification table (Core, Support
 groundwork init --project my-api --contexts <tags>
 ```
 
-Contexts: `nextjs`, `express-fastify`, `graphql`, `multi-tenant`, `uploads`, `webhooks`, `cookies`, `jwt`, `api-keys`, `container`, `decisions`. Controls whose context you don't declare start as NA, and every other control starts as FAIL.
+Contexts: `nextjs`, `express-fastify`, `graphql`, `multi-tenant`, `uploads`, `webhooks`, `cookies`, `jwt`, `api-keys`, `oauth`, `container`, `decisions`. Controls whose context you don't declare start as NA, and every other control starts as FAIL.
 
 Copy the callers from [`examples/consumer/.github/workflows`](../examples/consumer/.github/workflows). Replace the placeholder SHA with the Groundwork release commit, then make `groundwork / static` and `groundwork / test` required checks in branch protection.
 

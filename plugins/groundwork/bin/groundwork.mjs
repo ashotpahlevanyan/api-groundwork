@@ -7774,6 +7774,7 @@ var KNOWN_CONTEXTS = [
   "cookies",
   "jwt",
   "api-keys",
+  "oauth",
   "container",
   "decisions"
 ];
